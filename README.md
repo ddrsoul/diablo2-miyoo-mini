@@ -2,6 +2,8 @@
 
 A community port of classic **Diablo II: Lord of Destruction** for Miyoo Mini / Mini Plus running Onion. Play single-player Acts **I–IV** and try the experimental **Act V** route from Harrogath through Baal.
 
+**This fork adds a build for the Anbernic RG DS (ROCKNIX): [scripts/rgds/README.md](scripts/rgds/README.md).**
+
 [Installation guide](packaging/INSTALL.md) · [Build from source](BUILDING.md) · [Third-party notices](THIRD-PARTY.md)
 
 ## Install — no compiling required

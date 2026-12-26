@@ -1,0 +1,12 @@
+# zig's clang through the wrappers build.sh makes, GNU binutils for the archives
+set(CMAKE_SYSTEM_NAME Linux)
+set(CMAKE_SYSTEM_PROCESSOR aarch64)
+set(CMAKE_C_COMPILER "$ENV{D2_RGDS_BIN}/zig-cc")
+set(CMAKE_CXX_COMPILER "$ENV{D2_RGDS_BIN}/zig-cxx")
+foreach(tool AR RANLIB NM STRIP)
+  string(TOLOWER ${tool} name)
+  find_program(CMAKE_${tool} aarch64-linux-gnu-${name} REQUIRED)
+endforeach()
+set(CMAKE_FIND_ROOT_PATH_MODE_LIBRARY ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_INCLUDE ONLY)
+set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)

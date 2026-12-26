@@ -8,6 +8,9 @@
 namespace d2mini {
 struct TextLayout {int scale=100,line_height=0,line_step=0,width=0,height=0;bool fits=false;std::vector<std::string> lines;};
 inline TextLayout fit_text(const d2d::font::Font& font,std::string_view text,int width,int height,int requested,int minimum=75,bool wrap=true,bool break_words=true,int line_gap=3){
+#ifdef D2D_RUS_TEXT   // RGDS
+ text=d2d::rus::tr(text);
+#endif
  TextLayout result;
  for(int scale=std::max(requested,minimum);;scale=std::max(minimum,scale-5)){
   const d2d::font::TextScaleScope scope(scale);TextLayout candidate;candidate.scale=scale;candidate.line_height=font.line_height();candidate.line_step=candidate.line_height+std::max(0,line_gap);

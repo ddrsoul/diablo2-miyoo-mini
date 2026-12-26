@@ -44,3 +44,6 @@ project's C API adapter is GPL-3.0-or-later. The allocator source is included in
 the corresponding source archive and can be rebuilt or replaced.
 
 Compact HUD material in src/hud_art.hpp was sampled from AI-generated illustrations approved by the project owner. It is project UI material, licensed with the project code; see assets/hud/provenance.json. Original game figures, orb fills and item icons are loaded from user MPQs separately.
+
+The RG DS build (scripts/rgds) also links FFmpeg 9.0.2 statically (Bink demuxer and decoders only,
+LGPL-2.1-or-later, https://ffmpeg.org) and uses the firmware's SDL2 and OpenAL Soft at run time.

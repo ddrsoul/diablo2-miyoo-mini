@@ -1,0 +1,357 @@
+diff --git a/apps/d2d/frontend.cpp b/apps/d2d/frontend.cpp
+index 1ccb479..c6aa0b0 100644
+--- a/apps/d2d/frontend.cpp
++++ b/apps/d2d/frontend.cpp
+@@ -130,7 +130,7 @@ std::string char_title(const d2d::d2s::Header& header) {
+         { "", "Slayer ", "Champion ", "Patriarch ", "Destroyer ", "Conqueror ", "Guardian " },
+         { "", "Slayer ", "Champion ", "Matriarch ", "Destroyer ", "Conqueror ", "Guardian " },
+     };
+-    return (lod ? kLod : kClassic)[female][tier];
++    return d2d::rus::word((lod ? kLod : kClassic)[female][tier]);   // RGDS
+ }
+ 
+ int charselect_slot_at(int x, int y) {
+@@ -282,7 +282,7 @@ void render_charselect(std::vector<std::uint8_t>& framebuffer,
+     }
+     if (select_ui.delete_open) {
+         blit_dc6_grid(framebuffer, scene.popup_ok, pal, 268, rec_top(350, 176), 2);
+-        draw_text_box(framebuffer, scene, roster_font, "Delete " + scene.saves[std::size_t(select_ui.selected)].name + "?", 268, 285, 264, 66);
++        draw_text_box(framebuffer, scene, roster_font, d2d::rus::word("Delete ") + scene.saves[std::size_t(select_ui.selected)].name + "?", 268, 285, 264, 66);
+         for (const auto* button : {&select_ui.delete_confirm, &select_ui.delete_cancel}) {
+             blit_button_chrome(framebuffer, pal, *button->chrome, button->x, button->y, button->hovered && button->pressed);
+             const auto shade = std::uint8_t(button->hovered ? 208 : 255);
+diff --git a/apps/d2d/load.cpp b/apps/d2d/load.cpp
+index 92b2c9f..2f9960d 100644
+--- a/apps/d2d/load.cpp
++++ b/apps/d2d/load.cpp
+@@ -248,7 +248,9 @@ void load_ui_sprites(Scene& scene, const d2d::mpq::Stack& mpqs) {
+     scene.set_inv    = keys("SetItems", "invfile", false);
+     font("font8", scene.font_small);
+     font("font6", scene.font_tiny);
+-    scene.readable_font=d2d::font::Font(std::as_bytes(std::span(d2mini::readable_data::tbl)),
++    if (d2d::rus::on) scene.readable_font=d2d::font::Font(std::as_bytes(std::span(d2mini::readable_data::tbl_rus)),   // RGDS
++        d2d::dc6::Sprite(std::as_bytes(std::span(d2mini::readable_data::dc6_rus))),true);
++    else scene.readable_font=d2d::font::Font(std::as_bytes(std::span(d2mini::readable_data::tbl)),
+         d2d::dc6::Sprite(std::as_bytes(std::span(d2mini::readable_data::dc6))),true);
+     sprite(R"(data\global\ui\PANEL\800ctrlpnl7.dc6)", scene.ctrl_panel);
+     sprite(R"(data\global\ui\PANEL\hlthmana.dc6)", scene.globes);
+diff --git a/apps/d2d/main.cpp b/apps/d2d/main.cpp
+index 09e4aad..68f1d64 100644
+--- a/apps/d2d/main.cpp
++++ b/apps/d2d/main.cpp
+@@ -571,7 +571,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+     d2d::mpq::Stack video_mpqs;
+     std::vector<std::string> video_queue;
+     if (scene) {
+-        for (const char* name : { "d2xvideo.mpq", "d2video.mpq" })
++        for (const char* name : { "rusvideo.mpq", "d2xvideo.mpq", "d2video.mpq" })   // RGDS
+             if (const auto path = d2d::install::find_file(scene->data_dir, name)) video_mpqs.push(*path);
+     }
+     if (scene && !video_mpqs.empty() && g_video && (g_start_screen.empty() || g_start_screen == "video")) {
+diff --git a/apps/d2d/merc_panel.hpp b/apps/d2d/merc_panel.hpp
+index 0e84338..86acd13 100644
+--- a/apps/d2d/merc_panel.hpp
++++ b/apps/d2d/merc_panel.hpp
+@@ -51,7 +51,7 @@ inline void draw_merc_panel(std::vector<std::uint8_t>& f,const Scene& scene,cons
+     const char* kind=act==1?"Rogue Scout":act==2?"Desert Mercenary":act==3?"Iron Wolf":act==5?"Barbarian":"Mercenary";
+     text(name.empty()?std::string_view(kind):name,84,260,151,16,true);
+     text(kind,241,260,151,16);
+-    text(view.header.merc_dead?"Dead":std::format("Life {} / {}",view.merc_sheet.life,view.merc_sheet.max_life),85,289,121,22);
++    text(view.header.merc_dead?"Dead":d2d::rus::word("Life")+std::format(" {} / {}",/*RGDS*/view.merc_sheet.life,view.merc_sheet.max_life),85,289,121,22);
+     text("Level",216,284,48,14);text(std::to_string(wearer.lvl),216,300,48,14);
+     text(view.header.merc_dead?"Visit a captain":"Mercenary",273,289,119,22);
+     const Item* hover=nullptr;std::array<int,4> hover_box{};
+diff --git a/apps/d2d/panels.cpp b/apps/d2d/panels.cpp
+index a5ba316..1ac93c8 100644
+--- a/apps/d2d/panels.cpp
++++ b/apps/d2d/panels.cpp
+@@ -233,10 +233,10 @@ void draw_char_panel(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+         std::string skill_name;
+         if (auto found = lookup_string(scene, skill->str_alt)) skill_name = u16_to_latin1(*found);
+         else if (auto fallback = lookup_string(scene, std::uint16_t(0x1506))) skill_name = u16_to_latin1(*fallback);
+-        for (auto& letter : skill_name) letter = char(std::toupper(static_cast<unsigned char>(letter)));
++        for (auto& letter : skill_name) letter = d2d::rus::upper(letter);   // RGDS
+         if(!scene.use_readable()||!line.damage)text(font6, rec[0].left, rec[0].right, rec[0].y, skill_name);
+         if (line.damage) {
+-            if(scene.use_readable())text(font6,rec[1].left,rec[1].right,rec[1].y-2,(skill_name=="ATTACK"?std::string("Attack"):skill_name)+" dmg");
++            if(scene.use_readable())text(font6,rec[1].left,rec[1].right,rec[1].y-2,(skill_name=="ATTACK"?std::string("Attack"):skill_name)+d2d::rus::word(" dmg"));
+             else if (auto found = lookup_string(scene, std::uint16_t(0xfdd))) text(font6, rec[1].left, rec[1].right, rec[1].y, u16_to_latin1(*found));
+             const int top = std::max(line.max, line.min + 1);
+             auto range = std::to_string(line.min) + "-" + std::to_string(top);
+@@ -252,7 +252,7 @@ void draw_char_panel(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+                 auto label = u16_to_latin1(*found);
+                 if (const auto placeholder = label.find("%s"); placeholder != label.npos) label.replace(placeholder, 2, skill_name);
+                 const auto newline = label.find('\n');
+-                if(scene.use_readable())text(font6,rec[3].left,rec[3].right,rec[3].y+2,(skill_name=="ATTACK"?std::string("Attack"):skill_name)+" rating");
++                if(scene.use_readable())text(font6,rec[3].left,rec[3].right,rec[3].y+2,(skill_name=="ATTACK"?std::string("Attack"):skill_name)+d2d::rus::word(" rating"));
+                 else text(font6, rec[3].left, rec[3].right, rec[3].y - 4, label.substr(0, newline));
+                 if (!scene.use_readable()&&newline != label.npos) text(font6, rec[3].left, rec[3].right, rec[3].y + 4, label.substr(newline + 1));
+             }
+diff --git a/apps/d2d/store.cpp b/apps/d2d/store.cpp
+index 4322d1a..d7adf4a 100644
+--- a/apps/d2d/store.cpp
++++ b/apps/d2d/store.cpp
+@@ -45,10 +45,13 @@ NpcMenuState open_hire_menu(const Scene& scene, int npc, const std::vector<d2d::
+                             0x23, 0, 0, false, NpcMenuState::kHireOffer, int(i) });
+     }
+     menu.lines.push_back({ string_id(scene, 0xd48), 0x23 });
+-    menu.box_width = 0x1ea; menu.box_height = 0x15e;
++    const d2d::font::TextScaleScope scope(npc_menu_scale(scene, menu));   // RGDS
++    int widest = 0;
++    for (const auto& line : menu.lines) widest = std::max(widest, scene.readable(scene.font).measure(line.text));
++    menu.box_width = std::max(0x1ea, widest + 40); menu.box_height = 0x15e;
+     menu.x = (int(kScreenWidth) - menu.box_width) / 2; menu.y = (int(kScreenHeight) - menu.box_height) / 2;
+     for (auto& line : menu.lines) {
+-        line.width = scene.font.measure(line.text);
++        line.width = scene.readable(scene.font).measure(line.text);
+         line.x = std::max(4, (menu.box_width - line.width) / 2);
+     }
+     return menu;
+diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
+index 01baa9a..1873475 100644
+--- a/apps/d2d/town.cpp
++++ b/apps/d2d/town.cpp
+@@ -857,7 +857,7 @@ auto Town::net_overlay() -> void {
+                 shown.item = lying.item;
+                 shown.gold = lying.gold;
+                 shown.now_ms = world_ms;
+-                if (lying.item.code == "gld") shown.label = std::to_string(lying.gold) + " Gold";
++                if (lying.item.code == "gld") shown.label = std::to_string(lying.gold) + d2d::rus::word(" Gold");   // RGDS
+                 else if (const auto lines = item_lines(*scene, lying.item, int(character.stats.get(d2d::d2s::kLevel))); !lines.empty()) {
+                     shown.label = lines[0].text;
+                     shown.rgb = lines[0].rgb;
+diff --git a/apps/d2d/ui.cpp b/apps/d2d/ui.cpp
+index 70a07b2..e890462 100644
+--- a/apps/d2d/ui.cpp
++++ b/apps/d2d/ui.cpp
+@@ -217,9 +217,17 @@ void draw_speech(std::vector<std::uint8_t>& framebuffer, const Scene& scene, con
+     }
+ }
+ 
++int npc_menu_scale(const Scene& scene, const NpcMenuState& menu) {   // RGDS
++    int scale = scene.game_text_scale();
++    for (; scale > 70; scale -= 5) {
++        const d2d::font::TextScaleScope scope(scale);
++        if (std::ranges::all_of(menu.lines, [&](const auto& line) { return scene.readable(scene.font).measure(line.text) <= 730; })) break;
++    }
++    return scale;
++}
+ void draw_npc_menu(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const NpcMenuState& menu,
+                    int mouse_x, int mouse_y, std::uint32_t now_ms) {
+-    const d2d::font::TextScaleScope readable_size(scene.game_text_scale());
++    const d2d::font::TextScaleScope readable_size(npc_menu_scale(scene, menu));
+     if (menu.npc < 0) return;
+     const auto& pal = scene.act_pal.entries().empty() ? scene.pal : scene.act_pal;
+     for (int y = std::max(0, menu.y); y < std::min(int(kScreenHeight), menu.y + menu.box_height); ++y)
+diff --git a/apps/d2d/ui.hpp b/apps/d2d/ui.hpp
+index 168ecee..95e3eee 100644
+--- a/apps/d2d/ui.hpp
++++ b/apps/d2d/ui.hpp
+@@ -242,6 +242,7 @@ void draw_speech(std::vector<std::uint8_t>& framebuffer, const Scene& scene, con
+ // text with its baseline at the box top + the heights so far + its own;
+ // the hovered entry gets focus16 (frame = draw count % 7) bottom-anchored
+ // at (x - 24, baseline + 4) and (x + width + 2, baseline + 4).
++int npc_menu_scale(const Scene& scene, const NpcMenuState& menu);   // RGDS: the text scale all its lines fit the screen at
+ void draw_npc_menu(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const NpcMenuState& menu,
+                    int mouse_x, int mouse_y, std::uint32_t now_ms);
+ 
+diff --git a/components/font/font.hpp b/components/font/font.hpp
+index 60a39d8..7289bf8 100644
+--- a/components/font/font.hpp
++++ b/components/font/font.hpp
+@@ -23,6 +23,7 @@
+ 
+ #include <dc6.hpp>
+ #include <palette.hpp>
++#include "rus_text.hpp"   // RGDS
+ 
+ #include <algorithm>
+ #include <array>
+@@ -111,6 +112,7 @@ public:
+ 
+     // Total advance width of `text` (single-line — no newline handling yet).
+     [[nodiscard]] int measure(std::string_view text) const {
++        text = rus::tr(text);
+         const int sc = scale();
+         int width = 0;
+         for (unsigned char letter : text) if (auto* glyph = find(letter)) width += (int(glyph->width) * sc + 50) / 100;
+@@ -118,6 +120,7 @@ public:
+     }
+ 
+     [[nodiscard]] int ink_width(std::string_view text) const {
++        text = rus::tr(text);
+         const int sc = scale();
+         int advance=0,right=0;
+         for(unsigned char c:text)if(const auto* glyph=find(c)){right=std::max(right,advance+(int(sheet_.frame_size(0,glyph->frame).first)*sc+50)/100);advance+=(int(glyph->width)*sc+50)/100;}
+@@ -125,6 +128,7 @@ public:
+     }
+     // Actual visible glyph extents, including antialiasing and the bold pass.
+     [[nodiscard]] std::array<int,4> ink_bounds(std::string_view text) const {
++        text = rus::tr(text);
+         const int sc = scale();
+         int advance=0,left=1<<20,top=1<<20,right=0,bottom=0;
+         for(unsigned char c:text)if(const auto* glyph=find(c)){
+@@ -161,6 +165,7 @@ public:
+                     int x, int y, std::string_view text,
+                     std::uint8_t tint_red, std::uint8_t tint_green, std::uint8_t tint_blue,
+                     int clip_y0 = 0, int clip_y1 = 1 << 30) const {
++        text = rus::tr(text);
+         if(g_panel_text_transform&&fbW==800&&fbH==600&&g_pending_panel_text.size()<256){
+             g_pending_panel_text.push_back({this,&pal,std::string(text),*g_panel_text_transform,x,y,scale(),clip_y0,clip_y1,tint_red,tint_green,tint_blue,g_readable_text,g_bold_text});
+             return x+measure(text);
+@@ -586,6 +591,10 @@ private:
+             glyph.frame  = std::uint16_t(std::uint8_t(bytes[offset + 8])
+                                     | (std::uint8_t(bytes[offset + 9]) << 8));
+             // p + 10..13: unknown3
++            if (rus::on && !coverage_ && glyph.code >= 0x80) {   // CYR fonts: Unicode codes to cp1251 bytes
++                glyph.code = rus::cp1251(glyph.code);
++                if (!glyph.code) { offset += kRec; continue; }
++            }
+             const auto [it, inserted] = glyphs_.emplace(glyph.code, glyph);
+             if (inserted && glyph.code < 256) {
+                 fast_glyphs_[glyph.code] = glyph;
+diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
+index a880797..25bafdb 100644
+--- a/components/game/gamedata.hpp
++++ b/components/game/gamedata.hpp
+@@ -786,6 +786,7 @@ struct GameData {
+ 
+ // D2 TBL values are UTF-16; our font is Latin-1. Downcast char by char.
+ inline std::string u16_to_latin1(std::u16string_view text) {
++    if (rus::on) return rus::to_cp1251(text);   // RGDS
+     std::string out;
+     out.reserve(text.size());
+     for (char16_t code_unit : text) {
+diff --git a/components/game/gamedata_load.cpp b/components/game/gamedata_load.cpp
+index 5389112..7fda0d7 100644
+--- a/components/game/gamedata_load.cpp
++++ b/components/game/gamedata_load.cpp
+@@ -403,6 +403,7 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+         if (std::size_t(id) >= game_data.level_mon.size()) game_data.level_mon.resize(std::size_t(id) + 1);
+         if (std::size_t(id) >= game_data.level_names.size()) game_data.level_names.resize(std::size_t(id) + 1);
+         game_data.level_names[std::size_t(id)] = text("LevelName");
++        if (const auto found = lookup_string(game_data, text("LevelName"))) rus::learn(text("LevelName"), u16_to_latin1(*found));
+         auto& level_mon = game_data.level_mon[std::size_t(id)];
+         level_mon.density = { num(text("MonDen")), num(text("MonDen(N)")), num(text("MonDen(H)")) };
+         level_mon.umin = { num(text("MonUMin")), num(text("MonUMin(N)")), num(text("MonUMin(H)")) };
+@@ -1561,7 +1562,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+         if (const auto d2char = find("d2char.mpq")) push(*d2char);
+         // Sounds: expansion speech, speech, effects, music (Sounds.txt paths).
+         // Console music streams short PCM chunks from this shared stack.
+-        for (const char* name : { "d2xtalk.mpq", "d2speech.mpq", "d2sfx.mpq", "d2xmusic.mpq", "d2music.mpq" })
++        // RGDS: the Russian voices (scripts/rgds/mkvoice.c) go before the English ones.
++        for (const char* name : { rus::on ? "rusvoice.mpq" : "d2xtalk.mpq", "d2xtalk.mpq", "d2speech.mpq", rus::on ? "none.mpq" : "rusvoice.mpq", "d2sfx.mpq", "d2xmusic.mpq", "d2music.mpq" })
+             if (const auto path = find(name)) push(*path);
+         if (patched) check_patch_layer(mpqs);
+ 
+diff --git a/components/game/item_text.hpp b/components/game/item_text.hpp
+index fb2755e..c703759 100644
+--- a/components/game/item_text.hpp
++++ b/components/game/item_text.hpp
+@@ -204,16 +204,16 @@ inline std::vector<std::string> prop_lines(const GameData& game_data, std::vecto
+             case 20: line_text = place(std::to_string(-value) + "%"); break;
+             case 21: line_text = place(std::to_string(-value)); break;
+             case 24:                                       // descstr is just "(%d/%d Charges)"
+-                line_text = "Level " + std::to_string(prop.param & 63) + " " + skill(prop.param >> 6) + " "
++                line_text = d2d::rus::word("Level ") + std::to_string(prop.param & 63) + " " + skill(prop.param >> 6) + " "
+                   + d2_format(first, { value & 255, value >> 8 });
+                 break;
+             case 27: {
+                 const int skill_class = std::size_t(prop.param) < game_data.skill_class.size() ? game_data.skill_class[std::size_t(prop.param)] : -1;
+-                line_text = d2_format("%+d", { value }) + " to " + skill(prop.param)
++                line_text = d2_format("%+d", { value }) + d2d::rus::word(" to ") + skill(prop.param)
+                   + (skill_class >= 0 ? " " + str(game_data.class_strs[std::size_t(skill_class)].only) : "");
+                 break;
+             }
+-            case 28: line_text = d2_format("%+d", { value }) + " to " + skill(prop.param); break;
++            case 28: line_text = d2_format("%+d", { value }) + d2d::rus::word(" to ") + skill(prop.param); break;
+             default: break;
+         }
+         if (!line_text.empty()) out.push_back({ stat_desc->prio, std::move(line_text) });
+@@ -459,7 +459,7 @@ inline std::vector<TextLine> item_lines(const GameData& game_data, const d2d::d2
+     // animation speed x (100 + IAS (93) - WSM) / 100, banded; class name first.
+     if (weapon && cls >= 0) {
+         std::string upper = desc.wclass;
+-        for (auto& letter : upper) letter = char(std::toupper(static_cast<unsigned char>(letter)));
++        for (auto& letter : upper) letter = d2d::rus::upper(letter);   // RGDS
+         const auto anim = game_data.anim_data.find(std::string(kCharCode[cls]) + "A1" + upper);
+         const std::int64_t rate = anim != game_data.anim_data.end() ? (100 + stat(d2d::d2s::kFasterAttackRate) - item_base.speed) * std::int64_t(anim->second.speed) / 100 : 0;
+         const std::int64_t frames = rate > 0 ? (std::int64_t(anim->second.frames) << 8) / rate : 45;
+diff --git a/components/game/loot.hpp b/components/game/loot.hpp
+index 33b04a6..7c16679 100644
+--- a/components/game/loot.hpp
++++ b/components/game/loot.hpp
+@@ -128,7 +128,7 @@ struct Loot {
+                 d2d::rules::Rng unit_seed{ game_seed.next() };
+                 game_seed.next();
+                 ground_item.gold = dropped.gold ? dropped.gold : d2d::rules::gold_amount(ilvl, dropped.mul, unit_seed) * (100 + gold_find) / 100;
+-                ground_item.label = std::to_string(ground_item.gold) + " Gold";
++                ground_item.label = std::to_string(ground_item.gold) + rus::word(" Gold");   // RGDS
+             } else {
+                 d2d::rules::Rng unit_seed{ game_seed.next() }, item_seed{ game_seed.next() };
+                 const int quality = dropped.quality ? dropped.quality : d2d::rules::stand_quality(game_data->rules, dropped.code, ilvl, item_seed);
+@@ -202,7 +202,7 @@ struct Loot {
+             if (taken <= 0) return;
+             character.stats.values[kGold] += taken;
+             cues.cue("item_gold", 0, player.x, player.y);
+-            if ((ground_item.gold -= int(taken)) > 0) { ground_item.label = std::to_string(ground_item.gold) + " Gold"; return; }
++            if ((ground_item.gold -= int(taken)) > 0) { ground_item.label = std::to_string(ground_item.gold) + rus::word(" Gold"); return; }
+         } else {
+             const auto& lay = game_data->inv_layout[std::size_t(std::max(character.character_class, 0))];
+             const int boxes = game_data->belts[std::size_t(belt_index(*game_data, character.items))].boxes;
+diff --git a/components/mpq/mpq.hpp b/components/mpq/mpq.hpp
+index e4da48a..6a55ccf 100644
+--- a/components/mpq/mpq.hpp
++++ b/components/mpq/mpq.hpp
+@@ -14,6 +14,7 @@
+ #pragma once
+ 
+ #include "bnpatch.hpp"
++#include "rus_text.hpp"   // RGDS
+ 
+ #include <StormLib.h>
+ #include <StormPort.h>
+@@ -260,6 +261,7 @@ public:
+     [[nodiscard]] std::size_t size() const noexcept { return storage_->archives.size(); }
+ 
+     [[nodiscard]] bool contains(std::string_view name) const {
++        if (const auto russian = rus::path(name); russian && contains(*russian)) return true;
+         std::shared_lock lock(storage_->guard);
+         for (const auto& archive : storage_->archives) if (archive.contains(name)) return true;
+         return false;
+@@ -277,6 +279,7 @@ public:
+     // doesn't match (CRC/size), the lookup falls through to the base.
+     [[nodiscard]] std::optional<std::vector<std::byte>>
+     try_read(std::string_view name) const {
++        if (const auto russian = rus::path(name)) if (auto data = try_read(*russian)) return data;
+         std::shared_lock lock(storage_->guard);
+         for (std::size_t i = 0; i < storage_->archives.size(); ++i) {
+             const auto& archive = storage_->archives[i];
+@@ -321,6 +324,7 @@ public:
+ 
+     // First plain archive that has the file, for streaming.
+     [[nodiscard]] std::optional<File> open(std::string_view name) const {
++        if (const auto russian = rus::path(name)) if (auto file = open(*russian)) return file;
+         std::shared_lock lock(storage_->guard);
+         for (const auto& archive : storage_->archives)
+             if (auto file = archive.open(name)) {
+diff --git a/components/tbl/tbl.hpp b/components/tbl/tbl.hpp
+index 3549167..c3a4d37 100644
+--- a/components/tbl/tbl.hpp
++++ b/components/tbl/tbl.hpp
+@@ -24,6 +24,7 @@
+ #include <unordered_map>
+ #include <utility>
+ 
++#include "rus_text.hpp"
+ namespace d2d::tbl {
+ 
+ class Table {
+@@ -117,6 +118,7 @@ private:
+             // Nodes carry a 16-bit `Index` at offset +0x01 — that's D2's ID.
+             // Stash the value under it too so callers can look up by either.
+             const auto id = rd16(node + 0x01);
++            if (rus::on) value = rus::from_utf8({ reinterpret_cast<const char*>(valp), std::size_t(valLen - 1) });   // RGDS
+             entries_.emplace(std::string(keyp, keyLen), value);
+             by_id_.emplace(id, std::move(value));
+         }
