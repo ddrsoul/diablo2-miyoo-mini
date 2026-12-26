@@ -60,13 +60,39 @@ ARGS=(--miyoo --data "$GAMEDIR/data")
 [ -n "$D2D_ARGS" ] && ARGS+=($D2D_ARGS)
 [ -f args.txt ] && ARGS+=($(cat args.txt))
 
-# The game uses the top screen only; the firmware lights the bottom one (DSI-1) up for its
-# touch keyboard when a port starts. Dark again, now and after the game.
-bottom_off() {
-  command -v swaymsg >/dev/null 2>&1 && swaymsg -t get_outputs 2>/dev/null | grep -q '"name": "DSI-2"' &&
-    swaymsg 'output DSI-1 power off' >/dev/null 2>&1
-}
-(sleep 3; bottom_off) &
+# The bottom screen (DSI-1) shows the map and the HUD, unless the file "one_screen" is there:
+# then everything is on the top one and the bottom one is dark.
+sway() { swaymsg "$@" >/dev/null 2>&1; }
+outputs=$(swaymsg -t get_outputs 2>/dev/null)
+bottom=
+echo "$outputs" | grep -q '"name": "DSI-2"' && echo "$outputs" | grep -q '"name": "DSI-1"' && bottom=1
+
+# The firmware lights DSI-1 up for its touch keyboard when a port starts, and it stays on after the game.
+bottom_off() { [ -n "$bottom" ] && sway 'output DSI-1 power off'; }
+
+if [ -n "$bottom" ] && [ ! -f one_screen ]; then
+  export D2D_BOTTOM_SCREEN=1
+  sway 'output DSI-1 power on'
+  # The game reads the bottom touch panel itself; through sway a tap would move the focus.
+  sway 'input type:touch events disabled'
+  trap "swaymsg 'input type:touch events enabled' >/dev/null 2>&1" EXIT
+  sway 'for_window [title="^Diablo II Bottom$"] move window to output DSI-1, fullscreen enable'
+  # The new window takes the focus: give it back to the game, so that both stay where they are.
+  (
+    for _ in $(seq 60); do
+      sleep 0.5
+      if swaymsg -t get_tree | grep -q '"name": "Diablo II Bottom"'; then
+        sleep 0.5
+        sway '[title="^Diablo II Bottom$"] move window to output DSI-1, fullscreen enable'
+        sway '[title="^Diablo II$"] move window to output DSI-2, fullscreen enable, focus'
+        sway 'output DSI-1 power on'
+        break
+      fi
+    done
+  ) &
+else
+  (sleep 3; bottom_off) &
+fi
 
 chmod +x ./diablo2-rgds
 # The pad is read by the game itself, so there is no gptokeyb here.

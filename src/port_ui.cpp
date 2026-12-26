@@ -22,8 +22,17 @@ std::string inspect_hud_assets(const Scene& s,const std::filesystem::path& dir) 
  return out+"ok\n";
 }
 namespace {
-std::array<std::string_view,23> control_lines(bool belt_sequential){
- return {"D-PAD: Move / select","B: Attack / loot / talk / confirm","Y: Portal / entrance / loot / item","X: Right skill   A: Back / skills",belt_sequential?"L: Slots left to right; R: right to left":"L: Heal   R: Mana (any belt slot)","SELECT + L / R: Belt slots 3 / 4","SELECT + Y: Move inventory item to belt","SELECT + X: Drop inventory item","SELECT + Y: Swap weapons in the field","L2: Stats   R2: Inventory","SELECT + UP: Skill tree","SELECT + DOWN: Quests","SELECT + LEFT: Expanded belt","Belt: D-pad select; Y use; X to inventory","SELECT + RIGHT: Mercenary","SELECT + X: Run / walk","Tap SELECT: Map   Hold 1s: Cursor","Y: Buy / sell in shop  L/R: Shop tabs","SELECT + Y: Fill consumables in shop","SELECT + START: Arrange inventory",
+#ifdef D2D_RGDS   // the right stick is the cursor
+#define D2D_CURSOR_LINES "Tap SELECT: Map"
+#define D2D_STICK_LINE "R-STICK: Cursor; B and X act on it",
+constexpr std::size_t control_count=24;
+#else
+#define D2D_CURSOR_LINES "Tap SELECT: Map   Hold 1s: Cursor"
+#define D2D_STICK_LINE
+constexpr std::size_t control_count=23;
+#endif
+std::array<std::string_view,control_count> control_lines(bool belt_sequential){
+ return {"D-PAD: Move / select",D2D_STICK_LINE"B: Attack / loot / talk / confirm","Y: Portal / entrance / loot / item","X: Right skill   A: Back / skills",belt_sequential?"L: Slots left to right; R: right to left":"L: Heal   R: Mana (any belt slot)","SELECT + L / R: Belt slots 3 / 4","SELECT + Y: Move inventory item to belt","SELECT + X: Drop inventory item","SELECT + Y: Swap weapons in the field","L2: Stats   R2: Inventory","SELECT + UP: Skill tree","SELECT + DOWN: Quests","SELECT + LEFT: Expanded belt","Belt: D-pad select; Y use; X to inventory","SELECT + RIGHT: Mercenary",g_bottom_screen?"SELECT + X or a tap below: Run / walk":"SELECT + X: Run / walk",g_bottom_screen?"Tap SELECT: Map near / far / off":D2D_CURSOR_LINES,"Y: Buy / sell in shop  L/R: Shop tabs","SELECT + Y: Fill consumables in shop","SELECT + START: Arrange inventory",
   "Stash: Select gold counter; B deposit/withdraw","MENU: Port menu","MENU + SELECT: Exit game"};
 }
 constexpr int control_visible=8;
@@ -164,7 +173,7 @@ void PortUI::draw(std::vector<std::uint8_t>& f,const Scene& scene) const {
   const char* labels[]{"Options","Controls","Resume Game","Save and return to menu","Exit Game"};
   for(int i=0;i<5;++i){const int y=275+i*47;if(i==row)rect(f,180,y-8,440,36,{64,51,33});const int width=font.measure(labels[i]);font.draw_tinted(f,800,600,pal,(800-width)/2,y,labels[i],i==row?255:220,i==row?214:214,i==row?139:205);}
  }else{
-  const std::string labels[]{std::string("Text: ")+(text_scale>100?"Big":"Default"),std::string("Panels: ")+(ui_scale>100?"Big":"Default"),std::string("HUD: ")+(compact?"Compact":"Original"),std::string("Sound: ")+(sound?"On":"Off"),std::string("World: ")+(world_big==2?"Closer (480)":world_big==1?"Big (640)":"Default (800)"),std::string("Combat loot: ")+(dim_loot?"Dim":"Normal"),std::string("Map opacity: ")+std::to_string(map_opacity)+"%",std::string("Font: ")+(readable_font?"Readable":"Original"),std::string("Belt: ")+(belt_sequential?"Sequential":"Potions"),std::string("Belt refill: ")+(belt_refill?"On":"Off"),std::string("SFX volume: ")+std::to_string(sfx_volume)+"%",std::string("Music volume: ")+std::to_string(music_volume)+"%",std::string("Frame rate: ")+(smooth_camera?"50 FPS":"25 FPS"),std::string("Lighting: ")+(fast?"Fast":"Quality"),std::string("HP / Mana: ")+(vital_numbers?"On":"Off"),std::string("Dual-core: ")+(dual_core_scanout?"On":"Off")};
+  const std::string labels[]{std::string("Text: ")+(text_scale>100?"Big":"Default"),std::string("Panels: ")+(ui_scale>100?"Big":"Default"),std::string("HUD: ")+(g_bottom_screen?(compact?"Bottom":"Top"):compact?"Compact":"Original"),std::string("Sound: ")+(sound?"On":"Off"),std::string("World: ")+(world_big==2?"Closer (480)":world_big==1?"Big (640)":"Default (800)"),std::string("Combat loot: ")+(dim_loot?"Dim":"Normal"),std::string(g_bottom_screen?"Map brightness: ":"Map opacity: ")+std::to_string(map_opacity)+"%",std::string("Font: ")+(readable_font?"Readable":"Original"),std::string("Belt: ")+(belt_sequential?"Sequential":"Potions"),std::string("Belt refill: ")+(belt_refill?"On":"Off"),std::string("SFX volume: ")+std::to_string(sfx_volume)+"%",std::string("Music volume: ")+std::to_string(music_volume)+"%",std::string("Frame rate: ")+(smooth_camera?"50 FPS":"25 FPS"),std::string("Lighting: ")+(fast?"Fast":"Quality"),std::string("HP / Mana: ")+(vital_numbers?"On":"Off"),std::string("Dual-core: ")+(dual_core_scanout?"On":"Off")};
   static_assert(std::size(labels)==option_count);
   const int first=std::clamp(row-3,0,option_count-7);
   for(int i=first;i<std::min(option_count,first+7);++i){const int y=108+(i-first)*56;if(i==row)rect(f,58,y-5,350,30,{64,51,33});font.draw_tinted(f,800,600,pal,79,y,labels[i],i==row?255:220,i==row?214:214,i==row?139:205);}
@@ -190,7 +199,9 @@ void PortUI::draw(std::vector<std::uint8_t>& f,const Scene& scene) const {
   rect(f,414,100,3,390,{80,67,45});rect(f,412,100+first*390/option_count,7,7*390/option_count,{199,179,119});
   rect(f,428,top,310,150,{137,112,70});rect(f,430,top+2,306,146,{15,13,11});
   for(int line=0;line<3;++line){
-   const auto description=descriptions[row][line];
+   auto description=descriptions[row][line];
+   if(g_bottom_screen&&row==2)description=std::array<std::string_view,3>{"HUD position","Bottom: next to the map.","Top: over the picture."}[line];
+   if(g_bottom_screen&&row==6)description=std::array<std::string_view,3>{"Automap brightness","The map is on the","bottom screen."}[line];
    if(!description.empty())footer.draw_tinted(f,800,600,pal,444,top+15+line*34,description,line?220:255,line?214:214,line?205:139);
   }
  }

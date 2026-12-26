@@ -27,9 +27,12 @@
 #include <algorithm>
 #include <array>
 #include <cerrno>
+#include <climits>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <mutex>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -89,17 +92,50 @@ struct Platform::Impl {
         int fd = -1;
         std::array<bool, KEY_MAX + 1> held{};
         bool resync = false;
-        int stick[2]{};               // left stick, raw
-        int centre[2]{}, half[2]{};   // from EVIOCGABS; half = 0: no such axis
+        int stick[4]{};               // left and right stick, raw
+        int centre[4]{}, half[4]{};   // from EVIOCGABS; half = 0: no such axis
     };
+    static constexpr unsigned kAxes[4]{ ABS_X, ABS_Y, ABS_RX, ABS_RY };
     std::vector<Pad> pads;
+    // The bottom screen's touch panel, read like the pad: sway's own touch events would move the focus.
+    struct Touch { int fd = -1, x = 0, y = 0; bool down = false, pressed = false; } touch;
+    std::optional<std::array<int, 2>> tap;   // a finger landed during the last poll(), 640x480
+    void open_touch() {
+        for (int i = 0; i < 16 && touch.fd < 0; ++i) {
+            const auto event = "event" + std::to_string(i);
+            char where[PATH_MAX]{};
+            // The two panels have the same name; the bottom one sits on this bus.
+            if (!realpath(("/sys/class/input/" + event).c_str(), where) || !std::strstr(where, "fe5e0000.i2c")) continue;
+            touch.fd = open(("/dev/input/" + event).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
+            input_absinfo info{};
+            if (touch.fd >= 0 && ioctl(touch.fd, EVIOCGABS(ABS_MT_POSITION_X), &info) < 0) { close(touch.fd); touch.fd = -1; }
+            if (touch.fd >= 0) std::printf("touch: %s\n", event.c_str());
+        }
+    }
+    void read_touch() {
+        tap.reset();
+        input_event event{};
+        while (touch.fd >= 0 && ::read(touch.fd, &event, sizeof(event)) == ssize_t(sizeof(event))) {
+            if (event.type == EV_ABS && (event.code == ABS_X || event.code == ABS_MT_POSITION_X)) touch.x = event.value;
+            else if (event.type == EV_ABS && (event.code == ABS_Y || event.code == ABS_MT_POSITION_Y)) touch.y = event.value;
+            else if (event.type == EV_KEY && event.code == BTN_TOUCH) { touch.pressed = event.value && !touch.down; touch.down = event.value; }
+            else if (event.type == EV_SYN && event.code == SYN_REPORT && touch.pressed) { tap = { touch.x, touch.y }; touch.pressed = false; }
+        }
+    }
+    std::array<float, 2> right_stick{};   // -1..1
     std::array<bool, 4> stick_dpad{};   // up, down, left, right
     std::array<bool, KEY_MAX + 1> keys{};
     bool quit = false;
     float deadzone = 0.4f;
-    SDL_Window* window = nullptr;
-    SDL_Renderer* renderer = nullptr;
-    SDL_Texture* texture = nullptr;
+    struct Display {
+        SDL_Window* window = nullptr;
+        SDL_Renderer* renderer = nullptr;
+        SDL_Texture* texture = nullptr;
+    };
+    Display top, bottom;   // bottom: no window unless D2D_BOTTOM_SCREEN is set
+    std::mutex bottom_mutex;
+    std::vector<std::uint8_t> bottom_frame;   // the bottom screen's next picture, 800x600 RGBA
+    bool bottom_due = false;
     std::vector<std::uint8_t> picture = std::vector<std::uint8_t>(kWidth * kHeight * 4);
     FrameFormat format{ kWidth, kHeight, kWidth * 4, 32, {16, 8}, {8, 8}, {0, 8}, {24, 8} };
 
@@ -114,9 +150,9 @@ struct Platform::Impl {
             char name[128]{};
             ioctl(pad.fd, EVIOCGNAME(sizeof(name) - 1), name);
             if (std::strncmp(name, "retrogame_joypad", 16) != 0 && std::strcmp(name, "adc-keys-home") != 0) { close(pad.fd); continue; }
-            for (int axis : { 0, 1 }) {
+            for (int axis = 0; axis < 4; ++axis) {
                 input_absinfo info{};
-                if (ioctl(pad.fd, EVIOCGABS(axis), &info) < 0 || info.maximum <= info.minimum) continue;
+                if (ioctl(pad.fd, EVIOCGABS(kAxes[axis]), &info) < 0 || info.maximum <= info.minimum) continue;
                 pad.centre[axis] = (info.maximum + info.minimum) / 2;
                 pad.half[axis] = (info.maximum - info.minimum) / 2;
                 pad.stick[axis] = info.value;
@@ -133,9 +169,9 @@ struct Platform::Impl {
         pad.held.fill(false);
         if (ioctl(pad.fd, EVIOCGKEY(sizeof(bits)), bits.data()) >= 0)
             for (unsigned i = 0; i <= KEY_MAX; ++i) pad.held[i] = bits[i / (8 * sizeof(unsigned long))] >> (i % (8 * sizeof(unsigned long))) & 1;
-        for (int axis : { 0, 1 }) {
+        for (int axis = 0; axis < 4; ++axis) {
             input_absinfo info{};
-            if (pad.half[axis] && ioctl(pad.fd, EVIOCGABS(axis), &info) >= 0) pad.stick[axis] = info.value;
+            if (pad.half[axis] && ioctl(pad.fd, EVIOCGABS(kAxes[axis]), &info) >= 0) pad.stick[axis] = info.value;
         }
     }
     static void read(Pad& pad) {
@@ -150,7 +186,8 @@ struct Platform::Impl {
                 continue;
             }
             if (event.type == EV_KEY && event.code <= KEY_MAX) pad.held[event.code] = event.value != 0;
-            else if (event.type == EV_ABS && event.code < 2) pad.stick[event.code] = event.value;
+            else if (event.type == EV_ABS)
+                for (int axis = 0; axis < 4; ++axis) if (event.code == kAxes[axis]) pad.stick[axis] = event.value;
         }
     }
     // The left stick as a d-pad: eight 45-degree sectors, let go a little
@@ -170,39 +207,54 @@ struct Platform::Impl {
     // Everything that draws lives on this one thread: the GL context belongs to
     // it. The game goes on with its next frame meanwhile (the A55s are slow).
     std::unique_ptr<AsyncPresenter> presenter;
+    std::vector<std::uint8_t> bottom_drawing;   // the presenter's side of bottom_frame
     void draw(std::span<const std::uint8_t> rgba, unsigned width, unsigned height) {
-        auto& s = sdl();
         if (!width) {   // the last job
-            if (texture) s.DestroyTexture(texture);
-            if (renderer) s.DestroyRenderer(renderer);
-            texture = nullptr; renderer = nullptr;
+            for (auto* display : { &bottom, &top }) {
+                if (display->texture) sdl().DestroyTexture(display->texture);
+                if (display->renderer) sdl().DestroyRenderer(display->renderer);
+                display->texture = nullptr; display->renderer = nullptr;
+            }
             return;
         }
-        if (!renderer) {
+        show(top, rgba, width, height);
+        if (!bottom.window) return;
+        {
+            std::lock_guard lock(bottom_mutex);
+            if (!bottom_due) return;
+            bottom_due = false;
+            bottom_drawing.swap(bottom_frame);
+        }
+        show(bottom, bottom_drawing, 800, 600);
+    }
+    void show(Display& display, std::span<const std::uint8_t> rgba, unsigned width, unsigned height) {
+        auto& s = sdl();
+        if (!display.renderer) {
             const auto fail = [&](const char* what) { throw std::runtime_error(std::string(what) + ": " + s.GetError()); };
-            renderer = s.CreateRenderer(window, -1, 0);
-            if (!renderer) fail("SDL2 renderer");
-            s.RenderSetLogicalSize(renderer, kWidth, kHeight);
-            texture = s.CreateTexture(renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kWidth, kHeight);
-            if (!texture) fail("SDL2 texture");
+            display.renderer = s.CreateRenderer(display.window, -1, 0);
+            if (!display.renderer) fail("SDL2 renderer");
+            s.RenderSetLogicalSize(display.renderer, kWidth, kHeight);
+            display.texture = s.CreateTexture(display.renderer, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_STREAMING, kWidth, kHeight);
+            if (!display.texture) fail("SDL2 texture");
             SDL_RendererInfo info{};
-            s.GetRendererInfo(renderer, &info);
-            std::printf("display: %ux%u through SDL2 (%s), filter %s\n", kWidth, kHeight, info.name ? info.name : "?",
-                        frame_filter_detail::available() ? "neon" : "scalar");
+            s.GetRendererInfo(display.renderer, &info);
+            std::printf("%s screen: %ux%u through SDL2 (%s), filter %s\n", &display == &top ? "top" : "bottom", kWidth, kHeight,
+                        info.name ? info.name : "?", frame_filter_detail::available() ? "neon" : "scalar");
             std::fflush(stdout);
         }
         convert_frame(rgba, width, height, picture, format, false, g_smooth_frame);
-        s.UpdateTexture(texture, nullptr, picture.data(), int(kWidth * 4));
-        s.RenderClear(renderer);
-        s.RenderCopy(renderer, texture, nullptr, nullptr);
-        s.RenderPresent(renderer);
+        s.UpdateTexture(display.texture, nullptr, picture.data(), int(kWidth * 4));
+        s.RenderClear(display.renderer);
+        s.RenderCopy(display.renderer, display.texture, nullptr, nullptr);
+        s.RenderPresent(display.renderer);
     }
     ~Impl() {
         for (auto& pad : pads) close(pad.fd);
+        if (touch.fd >= 0) close(touch.fd);
         try { if (presenter) { presenter->submit_copy({}, 0, 0); presenter->flush(); } }
         catch (const std::exception& error) { std::fprintf(stderr, "display: %s\n", error.what()); }
         presenter.reset();
-        if (window) sdl().DestroyWindow(window);
+        for (auto* display : { &bottom, &top }) if (display->window) sdl().DestroyWindow(display->window);
         sdl().QuitSubSystem(SDL_INIT_VIDEO);
         rusage usage{}; getrusage(RUSAGE_SELF, &usage);
         std::printf("exit: peak_rss_kib=%ld\n", usage.ru_maxrss);
@@ -217,8 +269,18 @@ Platform::Platform() : impl_(std::make_unique<Impl>()) {
     const auto fail = [&](const char* what) { throw std::runtime_error(std::string(what) + ": " + s.GetError()); };
     s.SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");   // the engine handles SIGTERM itself (it saves)
     if (s.InitSubSystem(SDL_INIT_VIDEO) < 0) fail("SDL2 video");
-    p.window = s.CreateWindow("Diablo II", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kWidth, kHeight, SDL_WINDOW_FULLSCREEN_DESKTOP);
-    if (!p.window) fail("SDL2 window");
+    p.top.window = s.CreateWindow("Diablo II", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kWidth, kHeight, SDL_WINDOW_FULLSCREEN_DESKTOP);
+    if (!p.top.window) fail("SDL2 window");
+    // The map and the HUD: a second window, which sway puts on the bottom screen by its title (see the launcher).
+    if (const char* wanted = std::getenv("D2D_BOTTOM_SCREEN"); wanted && *wanted == '1') {
+        p.bottom.window = s.CreateWindow("Diablo II Bottom", SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED, kWidth, kHeight, SDL_WINDOW_BORDERLESS);
+        if (!p.bottom.window) std::fprintf(stderr, "bottom screen: %s\n", s.GetError());
+        else {   // black until the game has something to show: a window without a picture is not mapped
+            p.bottom_frame.assign(800u * 600u * 4u, 0);
+            p.bottom_due = true;
+            p.open_touch();
+        }
+    }
     s.ShowCursor(SDL_DISABLE);
     p.presenter = std::make_unique<AsyncPresenter>(
         [&p](std::span<const std::uint8_t> rgba, unsigned width, unsigned height) { p.draw(rgba, width, height); });
@@ -229,11 +291,14 @@ void Platform::poll() {
     auto& p = *impl_;
     SDL_Event event;
     while (sdl().PollEvent(&event)) if (event.type == SDL_QUIT) p.quit = true;
+    p.read_touch();
     p.keys.fill(false);
     for (auto& pad : p.pads) {
         Impl::read(pad);
         for (const auto& key : kKeys) if (pad.held[key.from]) p.keys[key.to] = true;
         if (pad.half[0]) p.step_stick(pad);
+        for (int i = 0; i < 2; ++i)
+            if (pad.half[2 + i]) p.right_stick[i] = std::clamp(float(pad.stick[2 + i] - pad.centre[2 + i]) / float(pad.half[2 + i]), -1.f, 1.f);
     }
     // Opposite d-pad and stick directions would cancel out: the d-pad wins.
     constexpr unsigned kDirections[]{ KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT };
@@ -241,6 +306,7 @@ void Platform::poll() {
         for (unsigned i = 0; i < 4; ++i) p.keys[kDirections[i]] = p.stick_dpad[i];
 }
 bool Platform::held(unsigned key) const { return key <= KEY_MAX && impl_->keys[key]; }
+std::array<float, 2> Platform::right_stick() const { return impl_->right_stick; }
 bool Platform::exiting() const { return impl_->quit || (held(KEY_ESC) && held(KEY_RIGHTCTRL)); }
 
 void Platform::present(std::span<const std::uint8_t> rgba, unsigned width, unsigned height) {
@@ -251,6 +317,20 @@ void Platform::present_swap(std::vector<std::uint8_t>& rgba, unsigned width, uns
     if (!width || !height || rgba.size() != std::uint64_t(width) * height * 4) throw std::runtime_error("Invalid source framebuffer");
     impl_->presenter->submit_swap(rgba, width, height);
     if (!g_dual_core_scanout) impl_->presenter->flush();
+}
+
+std::optional<std::array<int, 2>> Platform::bottom_tap() const {
+    if (!impl_->tap) return {};
+    return std::array{ (*impl_->tap)[0] * 800 / int(kWidth), (*impl_->tap)[1] * 600 / int(kHeight) };
+}
+bool Platform::has_bottom() const { return impl_->bottom.window != nullptr; }
+// Taken along with the next frame of the top screen.
+void Platform::present_bottom(std::vector<std::uint8_t>& rgba) {
+    auto& p = *impl_;
+    if (!p.bottom.window || rgba.size() != 800u * 600u * 4u) return;
+    std::lock_guard lock(p.bottom_mutex);
+    p.bottom_frame.swap(rgba);
+    p.bottom_due = true;
 }
 
 // Sound: the engine mixes into the ring, SDL2's audio thread drains it (on the

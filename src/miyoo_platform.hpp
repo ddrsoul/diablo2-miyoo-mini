@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -18,10 +20,14 @@ public:
     Platform& operator=(const Platform&) = delete;
     void poll();
     bool held(unsigned key) const;
+    std::array<float, 2> right_stick() const;   // RGDS only: -1..1
     bool exiting() const;
     void present(std::span<const std::uint8_t> rgba, unsigned width, unsigned height);
     // Zero-copy swap handoff onto the scanout worker thread (Core 2 on Miyoo).
     void present_swap(std::vector<std::uint8_t>& rgba, unsigned width, unsigned height);
+    bool has_bottom() const;                               // RGDS only: a second screen
+    std::optional<std::array<int, 2>> bottom_tap() const;  // where a finger landed there in this poll(), 800x600
+    void present_bottom(std::vector<std::uint8_t>& rgba);  // 800x600; swaps the buffer
 private:
     struct Impl;
     std::unique_ptr<Impl> impl_;
