@@ -9,7 +9,19 @@ What differs from the Miyoo version:
 - picture and sound go through the firmware's SDL2 (`src/rgds/rgds_platform.cpp`); presenting runs on
   its own thread, about 50 fps
 - the left stick works as a second d-pad (`D2D_STICK_DEADZONE`, percent, 40 by default)
+- the right stick moves the cursor, in the panels and in the field; it replaces the Miyoo's SELECT + d-pad cursor
+- the bottom screen shows the automap, the area name and the HUD (belt, life, mana, skills); SELECT switches the
+  map between near, overview and off, and a touch button there toggles run / walk. The HUD can go back to the
+  top screen in the options; an empty file `ports/diablo2/one_screen` turns the bottom screen off
 - the cinematics play (FFmpeg's Bink decoder)
+- quest and save fixes taken over by hand from later upstream d2decomped commits (marked `UPFIX` in the engine):
+  - Harrogath's main gate opens, a character without waypoints can leave the town (406046721)
+  - the way down to Duriel opens again in a later game once the staff was placed (98812dc96)
+  - the portal to Tristram comes back in a later game (edb86fd3e)
+  - the Den of Evil counts as cleared only when all of its rooms are (8d3491406)
+  - a boss killed at the very moment the player takes a portal still counts (3f21e69bb)
+  - the quest log shows Acts III and IV (44976597e, f720551d4)
+  - a save that can't be written whole, on a full card for example, keeps the old one (daf01dbed)
 - Russian: text, fonts, menus and item names with grammatical gender (`src/rgds/rus_text.hpp`,
   `src/rgds/rus_strings.inc`), optional archives with Russian speech and videos
 
