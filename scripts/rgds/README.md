@@ -16,6 +16,7 @@ What differs from the Miyoo version:
 - the bottom screen's belt and skill buttons take taps: all belt rows show there (rows 2 to 4 as columns on the left), a tap
   uses the item, or with the inventory open puts the potion or scroll under the cursor into that box; a tap on a skill
   button opens its picker, with larger icons
+- with the stash open, X moves the item under the cursor to the first free place on the other side, inventory or stash
 - the cinematics play (FFmpeg's Bink decoder)
 - quest and save fixes taken over by hand from later upstream d2decomped commits (marked `UPFIX` in the engine):
   - Harrogath's main gate opens, a character without waypoints can leave the town (406046721)
@@ -37,6 +38,9 @@ What differs from the Miyoo version:
   - Open Wounds is halved on bosses and for ranged hits and uses the mercenary's or pet's own level (#117)
   - Corpse Explosion counts lowered fire resistance (#115)
   - the Act V quest log and Anya's speech after Nihlathak (#113)
+- three more of them: Mana After Each Kill works (#125), Ignore Target's Defense works (#126, here on the player's weapon only,
+  as in later d2decomped; not on the mercenary's), and Find Item always rolls a drop when it succeeds (#127)
+- life after each kill and after each demon kill work, for the player and the mercenary, after later d2decomped
 - the title screen's Cinematics entry works and lists all seven videos when a video archive is there
 - Russian: text, fonts, menus and item names with grammatical gender (`src/rgds/rus_text.hpp`,
   `src/rgds/rus_strings.inc`), optional archives with Russian speech and videos
