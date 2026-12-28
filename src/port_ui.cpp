@@ -25,14 +25,16 @@ namespace {
 #ifdef D2D_RGDS   // the right stick is the cursor
 #define D2D_CURSOR_LINES "Tap SELECT: Map"
 #define D2D_STICK_LINE "R-STICK: Cursor; B and X act on it",
-constexpr std::size_t control_count=24;
+#define D2D_TOUCH_LINES "Tap the belt: Use the item there","Tap the belt in inventory: Put the chosen item","Tap a skill below: Choose another",
+constexpr std::size_t control_count=27;
 #else
 #define D2D_CURSOR_LINES "Tap SELECT: Map   Hold 1s: Cursor"
 #define D2D_STICK_LINE
+#define D2D_TOUCH_LINES
 constexpr std::size_t control_count=23;
 #endif
 std::array<std::string_view,control_count> control_lines(bool belt_sequential){
- return {"D-PAD: Move / select",D2D_STICK_LINE"B: Attack / loot / talk / confirm","Y: Portal / entrance / loot / item","X: Right skill   A: Back / skills",belt_sequential?"L: Slots left to right; R: right to left":"L: Heal   R: Mana (any belt slot)","SELECT + L / R: Belt slots 3 / 4","SELECT + Y: Move inventory item to belt","SELECT + X: Drop inventory item","SELECT + Y: Swap weapons in the field","L2: Stats   R2: Inventory","SELECT + UP: Skill tree","SELECT + DOWN: Quests","SELECT + LEFT: Expanded belt","Belt: D-pad select; Y use; X to inventory","SELECT + RIGHT: Mercenary",g_bottom_screen?"SELECT + X or a tap below: Run / walk":"SELECT + X: Run / walk",g_bottom_screen?"Tap SELECT: Map near / far / off":D2D_CURSOR_LINES,"Y: Buy / sell in shop  L/R: Shop tabs","SELECT + Y: Fill consumables in shop","SELECT + START: Arrange inventory",
+ return {"D-PAD: Move / select",D2D_STICK_LINE"B: Attack / loot / talk / confirm","Y: Portal / entrance / loot / item","X: Right skill   A: Back / skills",belt_sequential?"L: Slots left to right; R: right to left":"L: Heal   R: Mana (any belt slot)","SELECT + L / R: Belt slots 3 / 4","SELECT + Y: Move inventory item to belt","SELECT + X: Drop inventory item","SELECT + Y: Swap weapons in the field","L2: Stats   R2: Inventory",D2D_TOUCH_LINES"SELECT + UP: Skill tree","SELECT + DOWN: Quests","SELECT + LEFT: Expanded belt","Belt: D-pad select; Y use; X to inventory","SELECT + RIGHT: Mercenary",g_bottom_screen?"SELECT + X or a tap below: Run / walk":"SELECT + X: Run / walk",g_bottom_screen?"Tap SELECT: Map near / far / off":D2D_CURSOR_LINES,"Y: Buy / sell in shop  L/R: Shop tabs","SELECT + Y: Fill consumables in shop","SELECT + START: Arrange inventory",
   "Stash: Select gold counter; B deposit/withdraw","MENU: Port menu","MENU + SELECT: Exit game"};
 }
 constexpr int control_visible=8;

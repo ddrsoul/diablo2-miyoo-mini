@@ -109,6 +109,11 @@ struct Platform::Impl {
             touch.fd = open(("/dev/input/" + event).c_str(), O_RDONLY | O_NONBLOCK | O_CLOEXEC);
             input_absinfo info{};
             if (touch.fd >= 0 && ioctl(touch.fd, EVIOCGABS(ABS_MT_POSITION_X), &info) < 0) { close(touch.fd); touch.fd = -1; }
+            // The kernel sends no coordinate equal to the last one: start from what it holds.
+            for (auto [code, value] : { std::pair{ ABS_MT_POSITION_X, &touch.x }, std::pair{ ABS_MT_POSITION_Y, &touch.y } }) {
+                std::array<std::int32_t, 2> slot{ code, 0 };   // struct input_mt_request_layout, slot 0
+                if (touch.fd >= 0 && ioctl(touch.fd, EVIOCGMTSLOTS(sizeof(slot)), slot.data()) >= 0) *value = slot[1];
+            }
             if (touch.fd >= 0) std::printf("touch: %s\n", event.c_str());
         }
     }

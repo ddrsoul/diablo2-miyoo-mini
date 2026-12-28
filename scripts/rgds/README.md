@@ -13,6 +13,9 @@ What differs from the Miyoo version:
 - the bottom screen shows the automap, the area name and the HUD (belt, life, mana, skills); SELECT switches the
   map between near, overview and off, and a touch button there toggles run / walk. The HUD can go back to the
   top screen in the options; an empty file `ports/diablo2/one_screen` turns the bottom screen off
+- the bottom screen's belt and skill buttons take taps: all belt rows show there (rows 2 to 4 as columns on the left), a tap
+  uses the item, or with the inventory open puts the potion or scroll under the cursor into that box; a tap on a skill
+  button opens its picker, with larger icons
 - the cinematics play (FFmpeg's Bink decoder)
 - quest and save fixes taken over by hand from later upstream d2decomped commits (marked `UPFIX` in the engine):
   - Harrogath's main gate opens, a character without waypoints can leave the town (406046721)
