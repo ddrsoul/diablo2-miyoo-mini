@@ -1,3 +1,114 @@
+diff --git a/apps/d2d/ItemTypes.txt b/apps/d2d/ItemTypes.txt
+new file mode 100644
+index 0000000..a58a361
+--- /dev/null
++++ b/apps/d2d/ItemTypes.txt
+@@ -0,0 +1,105 @@
++ItemType	Code	Equiv1	Equiv2	Repair	Body	BodyLoc1	BodyLoc2	Shoots	Quiver	Throwable	Reload	ReEquip	AutoStack	Magic	Rare	Normal	Charm	Gem	Beltable	MaxSock1	MaxSock25	MaxSock40	TreasureClass	Rarity	StaffMods	CostFormula	Class	VarInvGfx	InvGfx1	InvGfx2	InvGfx3	InvGfx4	InvGfx5	InvGfx6	StorePage	*eol
++None				0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++None				0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Shield	shie	shld		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	3	4	0	3		1		0							armo	0
++Armor	tors	armo		1	1	tors	tors			0	0	0	0		1	0	0	0	0	3	4	6	0	3		1		0							armo	0
++Gold	gold	misc		0	0					0	0	0	0			1	0	0	0	0	0	0	0	3		0		0								0
++Bow Quiver	bowq	misl		0	1	rarm	larm		bow	0	1	0	1			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Crossbow Quiver	xboq	misl		0	1	rarm	larm		xbow	0	1	0	1			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Player Body Part	play	misc		0	0					0	0	0	0			1	1	0	0	0	0	0	0	3		0		0							misc	0
++Herb	herb	misc		0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0							misc	0
++Potion	poti	misc		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Ring	ring	misc		0	1	rrin	lrin			0	0	0	0	1	1	0	0	0	0	0	0	0	0	3		0		5	invrin1	invrin2	invrin3	invrin4	invrin5		misc	0
++Elixir	elix	misc		0	0					0	0	0	0			0	0	0	1	0	0	0	0	3		0		0							misc	0
++Amulet	amul	misc		0	1	neck	neck			0	0	0	0	1	1	0	0	0	0	0	0	0	0	3		0		3	invamu1	invamu2	invamu3				misc	0
++Charm	char	misc		0	0					0	0	0	0	1		0	1	0	0	0	0	0	0	3		0		3	invch1	invch4	invch7				misc	0
++Not Used				0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Boots	boot	armo		1	1	feet	feet			0	0	0	0		1	0	0	0	0	0	0	0	0	3		1		0							armo	0
++Gloves	glov	armo		1	1	glov	glov			0	0	0	0		1	0	0	0	0	0	0	0	0	3		1		0							armo	0
++Not Used				0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Book	book	misc		0	0					0	0	0	0			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Belt	belt	armo		1	1	belt	belt			0	0	0	0		1	0	0	0	0	0	0	0	0	3		1		0							armo	0
++Gem	gem	sock		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Torch	torc	misc		0	1					0	0	0	0			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Scroll	scro	misc		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Not Used				0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Scepter	scep	rod		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	5	6	0	1	pal	0		0							weap	0
++Wand	wand	rod		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	2	2	2	0	1	nec	0		0							weap	0
++Staff	staf	rod		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	5	6	6	0	1	sor	0		0							weap	0
++Bow	bow	miss		0	1	rarm	larm	bowq		0	0	0	0		1	0	0	0	0	3	4	6	1	3		0		0							weap	0
++Axe	axe	mele		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	4	5	6	0	3		0		0							weap	0
++Club	club	blun		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Sword	swor	mele		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Hammer	hamm	blun		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Knife	knif	mele		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	2	3	3	0	3		0		0							weap	0
++Spear	spea	mele		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Polearm	pole	mele		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Crossbow	xbow	miss		1	1	rarm	larm	xboq		0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Mace	mace	blun		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	3		0		0							weap	0
++Helm	helm	armo		1	1	head	head			0	0	0	0		1	0	0	0	0	2	2	3	0	3		1		0							armo	0
++Missile Potion	tpot	thro		0	1	rarm	larm			1	1	1	1			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Quest	ques			0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Body Part	body	misc		0	0					0	0	0	0			1	0	0	0	0	0	0	0	3		2		0							misc	0
++Key	key	misc		0	0					0	0	0	1			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Throwing Knife	tkni	comb	knif	1	1	rarm	larm			1	1	1	1		1	0	0	0	0	0	0	0	0	3		0		0							misc	0
++Throwing Axe	taxe	comb	axe	1	1	rarm	larm			1	1	1	1		1	0	0	0	0	0	0	0	0	3		0		0							misc	0
++Javelin	jave	comb	spea	1	1	rarm	larm			1	1	1	1		1	0	0	0	0	0	0	0	0	3		0		0							misc	0
++Weapon	weap			0	0					0	0	0	0		1	0	0	0	0	0	0	0	1	3		0		0								0
++Melee Weapon	mele	weap		0	0					0	0	0	0		1	0	0	0	0	0	0	0	1	3		0		0								0
++Missile Weapon	miss	weap		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Thrown Weapon	thro	weap		0	0					1	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Combo Weapon	comb	mele	thro	0	0					1	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Any Armor	armo			0	0					0	0	0	0		1	0	0	0	0	0	0	0	1	3		0		0								0
++Any Shield	shld	armo	seco	0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Miscellaneous	misc			0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Socket Filler	sock	misc		0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Second Hand	seco			0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Staves And Rods	rod	blun		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Missile	misl	misc		0	0					0	0	0	0			0	0	0	0	0	0	0	0	3		0		0								0
++Blunt	blun	mele		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Expansion																																				
++Jewel	jewl	sock		0	0					0	0	0	0	1	1	0	0	1	0	0	0	0	0	3		0		6	invjw1	invjw2	invjw3	invjw4	invjw5	invjw6	misc	0
++Class Specific	clas			0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	3		0		0								0
++Amazon Item	amaz	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	1		0	ama	0								0
++Barbarian Item	barb	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	1		0	bar	0								0
++Necromancer Item	necr	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	1		0	nec	0								0
++Paladin Item	pala	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	1		0	pal	0								0
++Sorceress Item	sorc	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	1		0	sor	0								0
++Assassin Item	assn	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	2		0	ass	0								0
++Druid Item	drui	clas		0	0					0	0	0	0		1	0	0	0	0	0	0	0	0	1		0	dru	0								0
++Hand to Hand	h2h	mele	assn	1	1	rarm	larm			0	0	0	0		1	0	0	0	0	2	3	3	0	2		0	ass	0							weap	0
++Orb	orb	weap	sorc	1	1	rarm	larm			0	0	0	0		1	0	0	0	0	2	3	3	0	1	sor	0	sor	0							weap	0
++Voodoo Heads	head	shld	necr	1	1	rarm	larm			0	0	0	0		1	0	0	0	0	2	3	3	0	1	nec	0	nec	0							armo	0
++Auric Shields	ashd	shld	pala	1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	4	0	1		0	pal	0							armo	0
++Primal Helm	phlm	helm	barb	1	1	head	head			0	0	0	0		1	0	0	0	0	2	3	3	0	1	bar	0	bar	0							armo	0
++Pelt	pelt	helm	drui	1	1	head	head			0	0	0	0		1	0	0	0	0	2	3	3	0	1	dru	0	dru	0							armo	0
++Cloak	cloa	tors	assn	1	1	tors	tors			0	0	0	0		1	0	0	0	0	0	0	0	0	1	ass	0	ass	0							armo	0
++Rune	rune	sock		0	0					0	0	0	0			1	0	0	0	0	0	0	0	3		0		0							misc	0
++Circlet	circ	helm		1	1	head	head			0	0	0	0		1	0	0	0	0	1	2	3	0	3		1		0							armo	0
++Healing Potion	hpot	poti		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Mana Potion	mpot	poti		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Rejuv Potion	rpot	hpot	mpot	0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Stamina Potion	spot	poti		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Antidote Potion	apot	poti		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Thawing Potion	wpot	poti		0	0					0	0	0	0			1	0	0	1	0	0	0	0	3		0		0							misc	0
++Small Charm	scha	char		0	0					0	0	0	0	1		0	1	0	0	0	0	0	0	3		0		3	invch1	invch4	invch7				misc	0
++Medium Charm	mcha	char		0	0					0	0	0	0	1		0	1	0	0	0	0	0	0	3		0		3	invch2	invch5	invch8				misc	0
++Large Charm	lcha	char		0	0					0	0	0	0	1		0	1	0	0	0	0	0	0	3		0		3	invch3	invch6	invch9				misc	0
++Amazon Bow	abow	bow	amaz	0	1	rarm	larm	bowq		0	0	0	0		1	0	0	0	0	3	4	5	1	1		0	ama	0							weap	0
++Amazon Spear	aspe	spea	amaz	1	1	rarm	larm			0	0	0	0		1	0	0	0	0	3	4	6	0	1		0	ama	0							weap	0
++Amazon Javelin	ajav	jave	amaz	1	1	rarm	larm			1	1	1	1		1	0	0	0	0	0	0	0	0	1		0	ama	0							misc	0
++Hand to Hand 2	h2h2	h2h		1	1	rarm	larm			0	0	0	0		1	0	0	0	0	2	3	3	0	2	ass	0	ass	0							weap	0
++Magic Bow Quiv	mboq	bowq		0	1	rarm	larm		bow	0	1	0	0	1	1	0	0	0	0	0	0	0	0	3		0		0							misc	0
++Magic Xbow Quiv	mxbq	xboq		0	1	rarm	larm		xbow	0	1	0	0	1	1	0	0	0	0	0	0	0	0	3		0		0							misc	0
++Chipped Gem	gem0	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Flawed Gem	gem1	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Standard Gem	gem2	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Flawless Gem	gem3	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Perfect Gem	gem4	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Amethyst	gema	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Diamond	gemd	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Emerald	geme	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Ruby	gemr	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Sapphire	gems	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Topaz	gemt	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
++Skull	gemz	gem		0	0					0	0	0	0			1	0	1	0	0	0	0	0	3		0		0							misc	0
 diff --git a/apps/d2d/common.hpp b/apps/d2d/common.hpp
 index 75600c7..cf55fc2 100644
 --- a/apps/d2d/common.hpp
@@ -16,6 +127,36 @@ index 75600c7..cf55fc2 100644
  inline bool g_vital_numbers = false;
  inline std::uint64_t g_light_us = 0, g_scene_us = 0, g_audio_us = 0, g_hud_us = 0;
  // Detailed timing is sampled on one frame in four on the device; benchmarks
+diff --git a/apps/d2d/corner_hud.hpp b/apps/d2d/corner_hud.hpp
+index 8c59205..9f85033 100644
+--- a/apps/d2d/corner_hud.hpp
++++ b/apps/d2d/corner_hud.hpp
+@@ -2,18 +2,20 @@
+ #pragma once
+ #include "merc_panel.hpp"
+ namespace d2d::client {
+-inline void draw_corner_hud(std::vector<std::uint8_t>& f,const Scene& scene,const View& view,bool map_open,int merc_life,int merc_max){
++inline constexpr std::array<int, 4> kMercTouch{ 4, 6, 76, 88 };   // RGDS: the portrait on the bottom screen, a finger wide
++inline void draw_corner_hud(std::vector<std::uint8_t>& f,const Scene& scene,const View& view,bool map_open,int merc_life,int merc_max,bool touch=false,bool lit=false){
+  const auto& pal=scene.act_pal.entries().empty()?scene.pal:scene.act_pal;
+  const auto fill=[&](int x,int y,int w,int h,std::array<std::uint8_t,3> c){for(int yy=y;yy<y+h;++yy)for(int xx=x;xx<x+w;++xx){if(xx<0||xx>=800||yy<0||yy>=600)continue;auto*p=f.data()+(yy*800+xx)*4;for(int k=0;k<3;++k)p[k]=c[k];p[3]=255;}};
+  const bool hired=view.header.merc_seed!=0&&!view.header.merc_dead&&merc_life>0;constexpr int top=12;
+  if(hired){
+-  fill(12,top,36,42,{137,112,70});fill(14,top+2,32,38,{12,12,12});
++  const int px=touch?kMercTouch[0]:12,py=touch?kMercTouch[1]:top,pw=touch?kMercTouch[2]:36,ph=touch?kMercTouch[3]:42,edge=touch?3:2,in=touch?6:3,side=pw-2*in,bar=touch?9:4;
++  fill(px,py,pw,ph,lit?std::array<std::uint8_t,3>{255,220,130}:std::array<std::uint8_t,3>{137,112,70});fill(px+edge,py+edge,pw-2*edge,ph-2*edge,{12,12,12});
+   static constexpr int icon_class[]{0,3,1,4};const int act=(d2d::game::merc_act(scene,view.header)==2?1:d2d::game::merc_act(scene,view.header)==3?2:d2d::game::merc_act(scene,view.header)==5?3:0);
+   const auto& original=scene.merc_icons[std::size_t(act)];
+   const auto& icon=original.frames_per_direction()?original:scene.class_icons[std::size_t(icon_class[act])];
+-  if(icon.frames_per_direction()){const auto& image=icon.frame(0,0);if(image.width&&image.height)for(int y=0;y<30;++y)for(int x=0;x<30;++x){const auto index=image.pixels[std::size_t(y*image.height/30)*image.width+std::size_t(x*image.width/30)];if(index){const auto c=pal[index];auto*p=f.data()+((top+3+y)*800+15+x)*4;p[0]=c.r;p[1]=c.g;p[2]=c.b;}}}
+-  const int hp=merc_max>0?int(std::int64_t(std::clamp(merc_life,0,merc_max))*30/merc_max):0;
+-  fill(15,top+35,30,4,{45,12,12});fill(15,top+35,hp,4,hp<8?std::array<std::uint8_t,3>{200,45,30}:std::array<std::uint8_t,3>{40,170,45});
++  if(icon.frames_per_direction()){const auto& image=icon.frame(0,0);if(image.width&&image.height)for(int y=0;y<side;++y)for(int x=0;x<side;++x){const auto index=image.pixels[std::size_t(y*int(image.height)/side)*image.width+std::size_t(x*int(image.width)/side)];if(index){const auto c=pal[index];auto*p=f.data()+((py+in+y)*800+px+in+x)*4;p[0]=c.r;p[1]=c.g;p[2]=c.b;}}}
++  const int hp=merc_max>0?int(std::int64_t(std::clamp(merc_life,0,merc_max))*side/merc_max):0;
++  fill(px+in,py+ph-in-bar+(touch?0:2),side,bar,{45,12,12});fill(px+in,py+ph-in-bar+(touch?0:2),hp,bar,hp*30<side*8?std::array<std::uint8_t,3>{200,45,30}:std::array<std::uint8_t,3>{40,170,45});
+  }
+  if(map_open&&view.level){
+   const d2d::font::TextScaleScope scale(100);const d2d::font::TextWeightScope weight(scene.use_readable());const auto& font=scene.readable(scene.font);
 diff --git a/apps/d2d/devctl_verbs.hpp b/apps/d2d/devctl_verbs.hpp
 index c28047f..454ddec 100644
 --- a/apps/d2d/devctl_verbs.hpp
@@ -655,7 +796,7 @@ index 4322d1a..d7adf4a 100644
      }
      return menu;
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 01baa9a..9dc189c 100644
+index 01baa9a..b20353d 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -183,6 +183,7 @@ void view_units(const Scene& scene, const View& view, float camera_x, float came
@@ -954,7 +1095,7 @@ index 01baa9a..9dc189c 100644
          const bool left_open = merc_open || char_open || stash_open || cube_open || store.npc >= 0 || waypoint.open || quest_log.open;
          if(compact) {
              const auto hud_started=SDL_GetTicksNS();
-@@ -2623,6 +2671,206 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2623,6 +2671,231 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          } else if(!g_panel_hud_hidden)mini.draw(framebuffer, *scene, left_open, inv_open || tree_open, mouse.x, mouse.y);
          if(g_vital_numbers&&!g_panel_hud_hidden)d2mini::draw_vital_numbers(framebuffer,*scene,character.stats,compact);
          if (game_menu.open) game_menu.draw(framebuffer, *scene);
@@ -980,7 +1121,8 @@ index 01baa9a..9dc189c 100644
 +                std::memcpy(row + 800, row, 800 * 4);
 +            }
 +        }
-+        draw_corner_hud(g_bottom, *scene, view, automap.open, g_hud_below && world.fight.merc ? world.fight.merc->hit_points : 0, world.fight.merc ? world.fight.merc_max_life() : 0);
++        draw_corner_hud(g_bottom, *scene, view, automap.open, g_hud_below && world.fight.merc ? world.fight.merc->hit_points : 0, world.fight.merc ? world.fight.merc_max_life() : 0,
++                        true, std::int32_t(merc_touched_until - now_ms) > 0);
 +        if (g_hud_below) {
 +            const int x = g_cursor_below && !held ? mouse.x : -1, y = g_cursor_below && !held ? mouse.y : -1;
 +            const bool layout = std::exchange(skillbar.compact_layout, true);
@@ -1065,7 +1207,7 @@ index 01baa9a..9dc189c 100644
 +                const auto colours = scene->item_pal(item, pal);
 +                const int longest = int(std::max(icon.width, icon.height));
 +                if (!longest) break;
-+                const int w = std::max(1, int(icon.width) * 62 / longest), h = std::max(1, int(icon.height) * 62 / longest);
++                const int w = std::max(1, int(icon.width) * 58 / longest), h = std::max(1, int(icon.height) * 58 / longest);
 +                for (int y = 0; y < h; ++y) for (int x = 0; x < w; ++x)
 +                    if (const auto index = icon.pixels[std::size_t(y * int(icon.height) / h) * icon.width + std::size_t(x * int(icon.width) / w)]) {
 +                        const auto c = colours[index];
@@ -1074,6 +1216,26 @@ index 01baa9a..9dc189c 100644
 +                break;
 +            }
 +        }
++    }
++
++// A tap on the mercenary's portrait: a healing potion from the belt, the first one; a rejuvenation only when
++// there is no other. Nothing is spent on an unhurt mercenary.
++auto Town::feed_merc_touch() -> void {
++        using namespace d2d::d2s;
++        const auto refuse = [&](const char* why) {
++            say_once(why);
++            world.cues.cue("cursor_error", now_ms, world.player.x, world.player.y);
++        };
++        if (world.fight.merc->hit_points >= world.fight.merc_max_life()) { refuse("The mercenary is not hurt"); return; }
++        int box = 16;
++        for (int pass = 0; pass < 2 && box == 16; ++pass)
++            for (const auto& item : character.items)
++                if (item.location == item_location::kBelt && item.column < box
++                    && (pass ? item.code == "rvs" || item.code == "rvl" : item.code.starts_with("hp"))) box = item.column;
++        if (box == 16) { refuse("No healing potion in the belt"); return; }
++        send(cmd::UseBelt{ box, true });
++        touched_box = box;
++        touched_until = merc_touched_until = now_ms + 400;
 +    }
 +
 +// A finger on the bottom screen's belt or skill buttons. mouse_x / mouse_y: the pad's cursor, for the
@@ -1095,6 +1257,10 @@ index 01baa9a..9dc189c 100644
 +                if (pad_field()) skillbar.picking = hand + 1;
 +                return true;
 +            }
++        if (world.fight.merc && world.fight.merc->hit_points > 0 && d2mini::HudRect{ kMercTouch[0], kMercTouch[1], kMercTouch[2], kMercTouch[3] }.contains(x, y)) {
++            feed_merc_touch();
++            return true;
++        }
 +        const int boxes = scene->belts[std::size_t(belt_index(*scene, character.items))].boxes;
 +        int box = -1;
 +        for (int i = 0; i < boxes && i < 16; ++i) {
@@ -1162,10 +1328,10 @@ index 01baa9a..9dc189c 100644
  
  
 diff --git a/apps/d2d/town.hpp b/apps/d2d/town.hpp
-index 4a241e3..d686156 100644
+index 4a241e3..3a7712f 100644
 --- a/apps/d2d/town.hpp
 +++ b/apps/d2d/town.hpp
-@@ -351,6 +351,18 @@ struct Town {
+@@ -351,6 +351,20 @@ struct Town {
      int view_act() const;
      int view_palette() const;
      bool compact_hud_active() const;
@@ -1176,7 +1342,9 @@ index 4a241e3..d686156 100644
 +    bool pad_stash(int x, int y);                                // X with the stash open
 +    void say_once(const std::string& text);
 +    // Belt box 4..15 on the bottom screen: row 2 is the first column on the left, and so on.
-+    static constexpr std::array<int, 4> belt_touch(int box) { return { 4 + (box / 4 - 1) * 78, 56 + box % 4 * 77, 76, 76 }; }
++    static constexpr std::array<int, 4> belt_touch(int box) { return { 4 + (box / 4 - 1) * 78, 100 + box % 4 * 69, 76, 68 }; }   // under the portrait, above the quest button
++    void feed_merc_touch();                                      // a tap on the portrait
++    std::uint32_t merc_touched_until = 0;
 +    int touched_box = -1;
 +    std::uint32_t touched_until = 0, touch_notice_until = 0;
 +    std::string touch_notice;
@@ -2358,7 +2526,7 @@ index 2b2b431..46b2dd9 100644
      const auto found = spawning.levels.find(&level);
      if (found == spawning.levels.end() || !found->second.objects) return {};
 diff --git a/components/game/world.cpp b/components/game/world.cpp
-index a0e74ee..7fe7c6a 100644
+index a0e74ee..9ac296f 100644
 --- a/components/game/world.cpp
 +++ b/components/game/world.cpp
 @@ -177,7 +177,7 @@ auto World::view(std::vector<View::MonsterView> monster_storage) const -> View {
@@ -2481,6 +2649,15 @@ index a0e74ee..7fe7c6a 100644
              return true;
          }
          if (const auto* hire = std::get_if<cmd::Hire>(&command)) {
+@@ -2931,7 +2967,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
+             return;
+         }
+         if (const auto* use_belt = std::get_if<cmd::UseBelt>(&command)) {
+-            if (use_belt->slot >= 0 && use_belt->slot < 4 && !fight.dead()) { if (use_belt->merc) fight.feed_merc(use_belt->slot, now_ms); else fight.drink(use_belt->slot, now_ms); }
++            if (use_belt->slot >= 0 && use_belt->slot < (use_belt->merc ? 16 : 4) && !fight.dead()) { if (use_belt->merc) fight.feed_merc(use_belt->slot, now_ms); else fight.drink(use_belt->slot, now_ms); }
+             return;
+         }
+         // The cursor (cursor.hpp works out which from a click).
 @@ -3084,7 +3120,7 @@ auto World::apply(const Command& command, std::uint32_t now_ms) -> void {
          } else if (skill && !live && (fight.missile_skill(*skill) || fight.spot_skill(*skill)) && (in_moor || skill->in_town)) {
              interact_npc = pick_item = -1;                                   // a missile, Teleport, Corpse Explosion at the spot

@@ -15,7 +15,7 @@ What differs from the Miyoo version:
   top screen in the options; an empty file `ports/diablo2/one_screen` turns the bottom screen off
 - the bottom screen's belt and skill buttons take taps: all belt rows show there (rows 2 to 4 as columns on the left), a tap
   uses the item, or with the inventory open puts the potion or scroll under the cursor into that box; a tap on a skill
-  button opens its picker, with larger icons
+  button opens its picker, with larger icons; a tap on the mercenary's portrait gives them a healing potion
 - with the stash open, X moves the item under the cursor to the first free place on the other side, inventory or stash
 - the cinematics play (FFmpeg's Bink decoder)
 - quest and save fixes taken over by hand from later upstream d2decomped commits (marked `UPFIX` in the engine):
