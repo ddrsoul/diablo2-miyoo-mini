@@ -25,9 +25,15 @@ What differs from the Miyoo version:
 - skills show their client-side effects (marked `SKILLFX`): Fire Blast and other explosions, meteor and Blizzard trails, curses,
   corpse skills, Armageddon, Hurricane, Thunder Storm's bolt; plus upstream skill fixes 8d341beb5, 6f4eca867, 6bb8dadef,
   a9c21ee02, 4fb8cceaf, 1ae389f6c; traps, golems and hydras can be cast while a monster is targeted
-- four fixes from open pull requests of the original port, by jaaperror: mercenaries gain experience and levels (#119) and
-  use their freeze, poison and stun protection (#123), Corpse Explosion counts lowered fire resistance (#115), the Act V
-  quest log and Anya's speech after Nihlathak (#113)
+- eleven fixes from open pull requests of the original port, by jaaperror:
+  - mercenaries gain experience and levels (#119) and use their freeze, poison and stun protection (#123)
+  - wounded monsters regenerate unless poisoned, bleeding or hit with Prevent Monster Heal (#120)
+  - minions of unique monsters are 3 levels higher and give 5 times the experience (#122)
+  - experience by level difference (#121) and its reduction from level 70 (#118) follow the 1.14d tables
+  - Static Field stops at 33 % / 50 % of the life in Nightmare / Hell (#114), life and mana steal are weaker there (#116)
+  - Open Wounds is halved on bosses and for ranged hits and uses the mercenary's or pet's own level (#117)
+  - Corpse Explosion counts lowered fire resistance (#115)
+  - the Act V quest log and Anya's speech after Nihlathak (#113)
 - the title screen's Cinematics entry works and lists all seven videos when a video archive is there
 - Russian: text, fonts, menus and item names with grammatical gender (`src/rgds/rus_text.hpp`,
   `src/rgds/rus_strings.inc`), optional archives with Russian speech and videos
