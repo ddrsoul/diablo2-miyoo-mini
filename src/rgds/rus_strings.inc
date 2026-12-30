@@ -222,8 +222,16 @@
 { "Map", "карта" },
 { "Hold 1s", "держать 1 с" },
 { "Use", "выпить" },
+#ifdef D2D_RGDS
 { "MENU", "HOME" },
 { "MENU + SELECT", "HOME + SELECT" },
+#endif
+{ "Hold SELECT", "Держать SELECT" },
+{ "Hold X", "Держать X" },
+{ "Hold X in it", "Держать X в нем" },
+{ "Skill description", "описание навыка" },
+{ "L in it", "L в его окне" },
+{ "Heal the mercenary", "лечить наемника" },
 { "DEL", "СТЕР" },
 { "NO CHARACTERS YET", "ПЕРСОНАЖЕЙ ПОКА НЕТ" },
 { "click CREATE NEW CHARACTER to start", "нажмите «СОЗДАТЬ ПЕРСОНАЖ»" },

@@ -1,0 +1,9 @@
+#!/bin/sh
+GameName="DIABLO II"
+GameDir="DiabloII"
+GameExecutable="run.sh"
+GameDataFile="run.sh"
+KillAudioserver=0
+PerformanceMode=0
+Arguments=""
+/mnt/SDCARD/Emu/PORTS/launch_standalone.sh "$GameName" "$GameDir" "$GameExecutable" "$Arguments" "$GameDataFile" "$KillAudioserver" "$PerformanceMode"

@@ -174,7 +174,7 @@ index c28047f..454ddec 100644
              const auto& ids = scene->skills.class_ids[std::size_t(std::max(town.world.character.character_class, 0))];
              const auto found = std::ranges::find(ids, std::atoi(args[2].c_str()));
 diff --git a/apps/d2d/frontend.cpp b/apps/d2d/frontend.cpp
-index 1ccb479..e8d0a9e 100644
+index 1ccb479..8d6e838 100644
 --- a/apps/d2d/frontend.cpp
 +++ b/apps/d2d/frontend.cpp
 @@ -130,7 +130,7 @@ std::string char_title(const d2d::d2s::Header& header) {
@@ -195,7 +195,34 @@ index 1ccb479..e8d0a9e 100644
          for (const auto* button : {&select_ui.delete_confirm, &select_ui.delete_cancel}) {
              blit_button_chrome(framebuffer, pal, *button->chrome, button->x, button->y, button->hovered && button->pressed);
              const auto shade = std::uint8_t(button->hovered ? 208 : 255);
-@@ -817,7 +817,7 @@ TitleUI title_ui(const Scene& scene) {
+@@ -606,7 +606,7 @@ void render_charcreate(std::vector<std::uint8_t>& framebuffer,
+ int cinematics_unlocked(const std::string& seen) {
+     auto has = [&](const char* key) { return seen.find(key) != std::string::npos; };
+     if (has("d2xout")) return 7;
+-    if (has("d2xintro")) return 6;
++    if (has("act5start")) return 6;   // not "d2xintro": it used to be marked at the second start
+     if (has("act4end")) return 5;
+     if (has("act4start")) return 4;
+     if (has("act3start")) return 3;
+@@ -614,6 +614,17 @@ int cinematics_unlocked(const std::string& seen) {
+     return 1;
+ }
+ 
++const std::array<const char*, 8> kCinematicMark{ "", "", "act2start", "act3start", "act4start", "act4end", "act5start", "d2xout" };
++
++int cinematics_reached(const std::vector<d2d::d2s::Header>& saves) {
++    int open = 1;
++    for (const auto& save : saves) {
++        const int acts = save.progression;                        // 5 a difficulty, 4 in classic
++        open = std::max(open, save.expansion() ? (acts >= 5 ? 7 : acts == 4 ? 6 : 1 + acts) : 1 + std::min(acts, 4));
++    }
++    return open;
++}
++
+ CinematicsUI cinematics_ui(const Scene& scene, int unlocked) {
+     CinematicsUI cinematics;
+     cinematics.unlocked = unlocked;
+@@ -817,7 +828,7 @@ TitleUI title_ui(const Scene& scene) {
          {264, 433, 272, 35, 0x13f4, "OTHER MULTIPLAYER", &scene.btn_wide, false, Screen::Title, false, true},
          {264, 528, 135, 25, 0x13f6, "CREDITS",           &scene.btn_short,
              true, Screen::Credits, false},
@@ -205,65 +232,82 @@ index 1ccb479..e8d0a9e 100644
              false, Screen::Title, true},
      };
 diff --git a/apps/d2d/frontend.hpp b/apps/d2d/frontend.hpp
-index fd8d23e..fc643c3 100644
+index fd8d23e..91bed0c 100644
 --- a/apps/d2d/frontend.hpp
 +++ b/apps/d2d/frontend.hpp
-@@ -195,6 +195,7 @@ void render_tcpip(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
+@@ -195,6 +195,11 @@ void render_tcpip(std::vector<std::uint8_t>& framebuffer, const Scene& scene, co
  // 0x80 LoD intro: 6, 0x10 act 4 end: 5, 0x08 act 4: 4, 0x40 act 3: 3,
  // 0x04 act 2: 2, else 1. We keep the same facts in cinematics_seen.
  int cinematics_unlocked(const std::string& seen);
++// The act videos don't play on the way here, so what the saves have reached counts as seen (their progression,
++// FUN_00538680). Act 5 open: Act 4's end and the LoD intro, which game.exe plays together.
++int cinematics_reached(const std::vector<d2d::d2s::Header>& saves);
++extern const std::array<const char*, 8> kCinematicMark;   // cinematics_seen's word for 1..7 entries
 +inline bool g_has_cinematics = false;   // SKILLFX a video MPQ is there
  
  CinematicsUI cinematics_ui(const Scene& scene, int unlocked);
  
 diff --git a/apps/d2d/gamepad.cpp b/apps/d2d/gamepad.cpp
-index 3ea67d5..7bce17e 100644
+index 3ea67d5..481c911 100644
 --- a/apps/d2d/gamepad.cpp
 +++ b/apps/d2d/gamepad.cpp
-@@ -67,6 +67,8 @@ pad::Sample Gamepads::sample() const {
+@@ -67,6 +67,10 @@ pad::Sample Gamepads::sample() const {
          set(Button::Start, KEY_ENTER); set(Button::Back, KEY_RIGHTCTRL);
          set(Button::DpadUp, KEY_UP); set(Button::DpadDown, KEY_DOWN);
          set(Button::DpadLeft, KEY_LEFT); set(Button::DpadRight, KEY_RIGHT);
-+        const auto stick = device->right_stick();   // RGDS
++#ifdef D2D_RGDS
++        const auto stick = device->right_stick();
 +        out.rx = stick[0]; out.ry = stick[1];
++#endif
          return out;
      }
  #endif
 diff --git a/apps/d2d/gamepad_map.hpp b/apps/d2d/gamepad_map.hpp
-index 3ecdaf7..c322247 100644
+index 3ecdaf7..53681fa 100644
 --- a/apps/d2d/gamepad_map.hpp
 +++ b/apps/d2d/gamepad_map.hpp
-@@ -35,11 +35,11 @@ struct Sample {
+@@ -35,11 +35,20 @@ struct Sample {
  };
  
  struct Config {
--    float deadzone = 0.15f;           // radial, both sticks
--    float cursor_speed = 280.f;       // game pixels per second at full tilt
++#ifndef D2D_RGDS
+     float deadzone = 0.15f;           // radial, both sticks
+     float cursor_speed = 280.f;       // game pixels per second at full tilt
++#else /* D2D_RGDS */
 +    float deadzone = 0.2f;            // radial, both sticks
 +    float cursor_speed = 480.f;       // game pixels per second at full tilt
++#endif /* D2D_RGDS */
      float trigger_press = 0.5f, trigger_release = 0.3f;
      float walk_reach = 6.f;           // tiles ahead a held stick walks towards
--    float cursor_chord_seconds = 1.f; // after holding Select, arrows only move the cursor
++#ifndef D2D_RGDS
+     float cursor_chord_seconds = 1.f; // after holding Select, arrows only move the cursor
++#else /* D2D_RGDS */
 +    float cursor_field_seconds = 3.f; // RGDS: how long the field's cursor stays after the right stick lets go
++#endif /* D2D_RGDS */
  };
  
  struct Actions {
-@@ -135,15 +135,19 @@ public:
+@@ -135,6 +144,7 @@ public:
          right_trigger_ = hysteresis(sample.right_trigger, right_trigger_);
          auto held = sample.held;
          const auto pressed = [&](Button which) { return held[std::size_t(which)] && !prev_[std::size_t(which)]; };
--        back_seconds_ = sample.digital && sample[Button::Back] && prev_[std::size_t(Button::Back)]
--            ? back_seconds_ + std::max(0.f, elapsed >= 0.f ? elapsed : seconds) : 0.f;
--        const bool free_cursor = sample.digital && sample[Button::Back];
--        const bool cursor_only = free_cursor && back_seconds_ >= config_.cursor_chord_seconds;
--        const bool short_chord = free_cursor && !cursor_only;
--        if (cursor_only) back_used_ = true;
--        if (free_cursor && (sample[Button::DpadUp] || sample[Button::DpadDown] || sample[Button::DpadLeft] || sample[Button::DpadRight]
++#ifndef D2D_RGDS
+         back_seconds_ = sample.digital && sample[Button::Back] && prev_[std::size_t(Button::Back)]
+             ? back_seconds_ + std::max(0.f, elapsed >= 0.f ? elapsed : seconds) : 0.f;
+         const bool free_cursor = sample.digital && sample[Button::Back];
+@@ -142,8 +152,25 @@ public:
+         const bool short_chord = free_cursor && !cursor_only;
+         if (cursor_only) back_used_ = true;
+         if (free_cursor && (sample[Button::DpadUp] || sample[Button::DpadDown] || sample[Button::DpadLeft] || sample[Button::DpadRight]
++#else /* D2D_RGDS */
 +        const bool chord = sample.digital && sample[Button::Back];
 +        const bool short_chord = chord;
 +        if (chord && (sample[Button::DpadUp] || sample[Button::DpadDown] || sample[Button::DpadLeft] || sample[Button::DpadRight]
++#endif /* D2D_RGDS */
                              || sample[Button::South] || sample[Button::North] || sample[Button::Start])) back_used_ = true;
--        out.cursor_mode = free_cursor;
++#ifndef D2D_RGDS
+         out.cursor_mode = free_cursor;
++#else /* D2D_RGDS */
 +        // The field shows no cursor until the right stick moves; it goes when the hero walks,
 +        // when Y looks for something near, or after a while. B and X act at it meanwhile.
 +        const bool walking = sample[Button::DpadUp] || sample[Button::DpadDown] || sample[Button::DpadLeft] || sample[Button::DpadRight];
@@ -273,119 +317,161 @@ index 3ecdaf7..c322247 100644
 +        else if (walking || sample[Button::West]) cursor_seconds_ = 0;
 +        else cursor_seconds_ = std::max(0.f, cursor_seconds_ - std::max(0.f, elapsed >= 0.f ? elapsed : seconds));
 +        out.cursor_mode = cursor_seconds_ > 0;
++#endif /* D2D_RGDS */
          out.large_text_toggle = short_chord && pressed(Button::Start);
          const bool game = context == Context::Game || context == Context::Panel || context == Context::Shop;
          const bool panel = context == Context::Panel || context == Context::Shop, shop = context == Context::Shop;
-@@ -164,7 +168,7 @@ public:
+@@ -164,7 +191,11 @@ public:
          out.click_release = !out.click_down && click_prev_;
          click_prev_ = out.click_down;
          if (game) {
--            const bool secondary = sample[sample.digital ? Button::North : Button::East] && !panel && !free_cursor;
++#ifndef D2D_RGDS
+             const bool secondary = sample[sample.digital ? Button::North : Button::East] && !panel && !free_cursor;
++#else /* D2D_RGDS */
 +            const bool secondary = sample[sample.digital ? Button::North : Button::East] && !panel && !chord;
++#endif /* D2D_RGDS */
              out.rclick_press = secondary && !secondary_prev_;
              secondary_prev_ = secondary;
          } else {
-@@ -174,20 +178,18 @@ public:
+@@ -174,20 +205,33 @@ public:
          // Right stick: the cursor. In the menus the left one moves it too.
          float cursor_x = sample.rx, cursor_y = sample.ry;
          if (!game) { cursor_x += sample.lx; cursor_y += sample.ly; }
--        if (free_cursor) {
--            cursor_x += float(int(sample[Button::DpadRight]) - int(sample[Button::DpadLeft]));
--            cursor_y += float(int(sample[Button::DpadDown]) - int(sample[Button::DpadUp]));
--        }
++#ifndef D2D_RGDS
+         if (free_cursor) {
+             cursor_x += float(int(sample[Button::DpadRight]) - int(sample[Button::DpadLeft]));
+             cursor_y += float(int(sample[Button::DpadDown]) - int(sample[Button::DpadUp]));
+         }
++#endif /* ! D2D_RGDS */
          const auto [tilt_x, tilt_y, tilt] = dead(cursor_x, cursor_y);
          const float speed = config_.cursor_speed * tilt * tilt;   // gentle near the centre, quick at the edge
--        out.cursor_dx = tilt_x * speed * seconds;
--        out.cursor_dy = tilt_y * speed * seconds;
++#ifndef D2D_RGDS
+         out.cursor_dx = tilt_x * speed * seconds;
+         out.cursor_dy = tilt_y * speed * seconds;
++#else /* D2D_RGDS */
 +        // Whole pixels, the rest kept for the next frame: a slight tilt would round to nothing.
 +        rest_x_ = tilt > 0 ? rest_x_ + tilt_x * speed * seconds : 0; rest_y_ = tilt > 0 ? rest_y_ + tilt_y * speed * seconds : 0;
 +        out.cursor_dx = std::trunc(rest_x_); out.cursor_dy = std::trunc(rest_y_);
 +        rest_x_ -= out.cursor_dx; rest_y_ -= out.cursor_dy;
++#endif /* D2D_RGDS */
          // The right stick's click recentres the cursor; in the field, where none
          // shows, it opens the skill picker.
          if (!sample.digital) (context == Context::Game ? out.skill_picker : out.recentre_cursor) = pressed(Button::RightStick);
  
          // Left stick: walking, in the game.
--        if (game && !panel && !free_cursor && !(sample.digital&&sample[Button::Back])) {
++#ifndef D2D_RGDS
+         if (game && !panel && !free_cursor && !(sample.digital&&sample[Button::Back])) {
++#else /* D2D_RGDS */
 +        if (game && !panel && !chord && !(sample.digital&&sample[Button::Back])) {
++#endif /* D2D_RGDS */
              const float dx = sample.digital ? float(int(sample[Button::DpadRight]) - int(sample[Button::DpadLeft])) : sample.lx;
              const float dy = sample.digital ? float(int(sample[Button::DpadDown]) - int(sample[Button::DpadUp])) : sample.ly;
              const auto [dir_x, dir_y, tilt_move] = dead(dx, dy);
-@@ -197,13 +199,13 @@ public:
+@@ -197,13 +241,21 @@ public:
  
          const auto key = [&](Button which, Key press) { if (pressed(which)) out.keys.push_back(press); };
          if (game) {
--            if (!free_cursor) key(Button::Start, Key::Escape);
++#ifndef D2D_RGDS
+             if (!free_cursor) key(Button::Start, Key::Escape);
++#else /* D2D_RGDS */
 +            if (!chord) key(Button::Start, Key::Escape);
++#endif /* D2D_RGDS */
              if (short_chord && panel && pressed(Button::Start)){out.quick_sort=true;out.large_text_toggle=false;back_used_=true;}
              if (sample.digital) {
                  if (short_chord && pressed(Button::North)){if(panel&&!shop)out.quick_drop=true;else if(!panel)out.keys.push_back(Key::ToggleRun);back_used_=true;}
                  if (short_chord && pressed(Button::West) && !panel){out.keys.push_back(Key::SwapWeapons);back_used_=true;}
                  if(sample[Button::Back]){
--                    if (!cursor_only) {key(Button::DpadUp,Key::SkillTree);key(Button::DpadDown,Key::QuestLog);key(Button::DpadLeft,Key::ShowBelt);key(Button::DpadRight,Key::Mercenary);}
++#ifndef D2D_RGDS
+                     if (!cursor_only) {key(Button::DpadUp,Key::SkillTree);key(Button::DpadDown,Key::QuestLog);key(Button::DpadLeft,Key::ShowBelt);key(Button::DpadRight,Key::Mercenary);}
++#else /* D2D_RGDS */
 +                    {key(Button::DpadUp,Key::SkillTree);key(Button::DpadDown,Key::QuestLog);key(Button::DpadLeft,Key::ShowBelt);key(Button::DpadRight,Key::Mercenary);}
++#endif /* D2D_RGDS */
                      if(sample[Button::DpadUp]||sample[Button::DpadDown]||sample[Button::DpadLeft]||sample[Button::DpadRight])back_used_=true;
                  }else{key(Button::RightStick,Key::Inventory);key(Button::LeftStick,Key::Character);}
                  if(sample[Button::Back]&&(sample[Button::LeftStick]||sample[Button::RightStick]))back_used_=true;
-@@ -216,11 +218,11 @@ public:
+@@ -216,11 +268,19 @@ public:
                      key(Button::East, Key::Escape);
                      if (!shop && pressed(Button::West)) {
                          out.quick_belt = short_chord;
--                        out.rclick_press = !free_cursor;
++#ifndef D2D_RGDS
+                         out.rclick_press = !free_cursor;
++#else /* D2D_RGDS */
 +                        out.rclick_press = !chord;
++#endif /* D2D_RGDS */
                          if (short_chord) back_used_ = true;
                      }
                  }
--                else if (!free_cursor) { out.skill_picker = pressed(Button::East); out.interact_press = pressed(Button::West); }
++#ifndef D2D_RGDS
+                 else if (!free_cursor) { out.skill_picker = pressed(Button::East); out.interact_press = pressed(Button::West); }
++#else /* D2D_RGDS */
 +                else if (!chord) { out.skill_picker = pressed(Button::East); out.interact_press = pressed(Button::West); }
++#endif /* D2D_RGDS */
              } else {
                  key(Button::North, Key::Inventory);
                  key(Button::Back, Key::QuestLog);
-@@ -228,7 +230,7 @@ public:
+@@ -228,7 +288,11 @@ public:
              }
              if (left_trigger_ && !left_trigger_was) out.keys.push_back(Key::SwapWeapons);
              if (shop) {
--                out.trade_press = !cursor_only && pressed(Button::West);out.fill_trade=out.trade_press&&sample[Button::Back];if(out.fill_trade)back_used_=true;
++#ifndef D2D_RGDS
+                 out.trade_press = !cursor_only && pressed(Button::West);out.fill_trade=out.trade_press&&sample[Button::Back];if(out.fill_trade)back_used_=true;
++#else /* D2D_RGDS */
 +                out.trade_press = pressed(Button::West);out.fill_trade=out.trade_press&&sample[Button::Back];if(out.fill_trade)back_used_=true;
++#endif /* D2D_RGDS */
                  out.tab_step = int(pressed(Button::RightShoulder)) - int(pressed(Button::LeftShoulder));
              } else {
                  if (sample.digital) {
-@@ -236,7 +238,7 @@ public:
+@@ -236,7 +300,11 @@ public:
                          key(Button::LeftShoulder, Key::Belt3);
                          key(Button::RightShoulder, Key::Belt4);
                          if (sample[Button::LeftShoulder] || sample[Button::RightShoulder]) back_used_ = true;
--                    } else if (!free_cursor) {
++#ifndef D2D_RGDS
+                     } else if (!free_cursor) {
++#else /* D2D_RGDS */
 +                    } else if (!chord) {
++#endif /* D2D_RGDS */
                          key(Button::LeftShoulder, Key::HealPotion);
                          key(Button::RightShoulder, Key::ManaPotion);
                      }
-@@ -246,7 +248,7 @@ public:
+@@ -246,7 +314,11 @@ public:
                      key(Button::RightShoulder, Key::Automap);
                  }
              }
--            if (panel && !free_cursor && !(sample.digital&&sample[Button::Back])) {
++#ifndef D2D_RGDS
+             if (panel && !free_cursor && !(sample.digital&&sample[Button::Back])) {
++#else /* D2D_RGDS */
 +            if (panel && !chord && !(sample.digital&&sample[Button::Back])) {
++#endif /* D2D_RGDS */
                  out.snap_x = int(right) - int(left);
                  out.snap_y = int(down) - int(up);
              } else if (!sample.digital) {
-@@ -256,9 +258,9 @@ public:
+@@ -256,9 +328,17 @@ public:
                  key(Button::DpadRight, Key::Belt4);
              }
          } else {
--            if (!free_cursor) key(Button::Start, Key::Return);
++#ifndef D2D_RGDS
+             if (!free_cursor) key(Button::Start, Key::Return);
++#else /* D2D_RGDS */
 +            if (!chord) key(Button::Start, Key::Return);
++#endif /* D2D_RGDS */
              if (context == Context::Menu) key(Button::East, Key::Escape);
--            if (sample.digital && !free_cursor) {
++#ifndef D2D_RGDS
+             if (sample.digital && !free_cursor) {
++#else /* D2D_RGDS */
 +            if (sample.digital && !chord) {
++#endif /* D2D_RGDS */
                  out.snap_x = int(right) - int(left);
                  out.snap_y = int(down) - int(up);
              } else if (!sample.digital) {
-@@ -288,7 +290,7 @@ private:
+@@ -288,7 +368,11 @@ private:
      std::array<float, std::size_t(Button::Count)> repeats_{};
      std::array<bool, std::size_t(Button::Count)> prev_{};
      bool back_used_ = false;
--    float back_seconds_ = 0;
++#ifndef D2D_RGDS
+     float back_seconds_ = 0;
++#else /* D2D_RGDS */
 +    float cursor_seconds_ = 0, rest_x_ = 0, rest_y_ = 0;
++#endif /* D2D_RGDS */
      bool click_prev_ = false, secondary_prev_ = false, left_trigger_ = false, right_trigger_ = false;
  };
  
@@ -418,10 +504,18 @@ index 92b2c9f..2f9960d 100644
      sprite(R"(data\global\ui\PANEL\800ctrlpnl7.dc6)", scene.ctrl_panel);
      sprite(R"(data\global\ui\PANEL\hlthmana.dc6)", scene.globes);
 diff --git a/apps/d2d/main.cpp b/apps/d2d/main.cpp
-index 09e4aad..8fc3b7f 100644
+index 09e4aad..8055cb8 100644
 --- a/apps/d2d/main.cpp
 +++ b/apps/d2d/main.cpp
-@@ -571,9 +571,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -38,6 +38,7 @@ extern "C" int malloc_trim(std::size_t);
+ #include "items.hpp"
+ #include "platform.hpp"
+ #include "scene.hpp"
++#include "skilltree.hpp"
+ #include "town.hpp"
+ #include <merc_inventory.hpp>
+ #include "ui.hpp"
+@@ -571,21 +572,19 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      d2d::mpq::Stack video_mpqs;
      std::vector<std::string> video_queue;
      if (scene) {
@@ -433,16 +527,38 @@ index 09e4aad..8fc3b7f 100644
      if (scene && !video_mpqs.empty() && g_video && (g_start_screen.empty() || g_start_screen == "video")) {
          video_queue = { R"(Data\Local\Video\New_BLIZ640x480.bik)", R"(Data\Local\Video\BlizNorth640x480.bik)" };
          std::string seen;
-@@ -606,7 +607,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+         if (std::ifstream file(g_user_dir / "cinematics_seen"); file) std::getline(file, seen, '\0');
+         const char* intro = R"(data\local\video\ENG\d2intro640x292.bik)";
+-        const char* xintro = R"(data\local\video\ENG\D2x_Intro_640x292.bik)";
+         std::string mark;
+         if (seen.find("d2intro") == std::string::npos && video_mpqs.contains(intro)) {
+             video_queue.push_back(intro); mark = "d2intro";
+-        } else if (seen.find("d2xintro") == std::string::npos && video_mpqs.contains(xintro)) {
+-            video_queue.push_back(xintro); mark = "d2xintro";
+-        }
++        }   // the LoD intro comes with Act 5, as in game.exe
+         if (!mark.empty()) {
+             std::error_code error;
+             fs::create_directories(g_user_dir, error);
+@@ -606,7 +605,16 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
          if (std::ifstream file(g_user_dir / "cinematics_seen"); file) std::getline(file, seen, '\0');
          return seen;
      };
 -    CinematicsUI cin_ui = scene ? cinematics_ui(*scene, cinematics_unlocked(read_seen())) : CinematicsUI{};
-+    CinematicsUI cin_ui = scene ? cinematics_ui(*scene, g_has_cinematics ? 7 : cinematics_unlocked(read_seen())) : CinematicsUI{};
++    auto cinematics_open = [&] {                // what was reached stays open when the character is deleted
++        const int seen = cinematics_unlocked(read_seen()), reached = cinematics_reached(scene->saves);
++        if (reached > seen && !g_no_save) {
++            std::error_code error;
++            fs::create_directories(g_user_dir, error);
++            std::ofstream(g_user_dir / "cinematics_seen", std::ios::app) << kCinematicMark[std::size_t(reached)] << '\n';
++        }
++        return std::max(seen, reached);
++    };
++    CinematicsUI cin_ui = scene ? cinematics_ui(*scene, cinematics_open()) : CinematicsUI{};
      Screen last_screen = screen;
      Mouse  mouse;
      Gamepads gamepads;
-@@ -614,7 +615,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -614,7 +622,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
      d2mini::PortUI port_menu;d2mini::InterfaceView interface_view;
      std::array<bool,std::size_t(pad::Button::Count)> port_blocked_buttons{};
      port_menu.text_scale=d2d::font::g_text_scale;port_menu.ui_scale=g_ui_scale;port_menu.world_big=g_world_big;port_menu.dim_loot=g_dim_loot;port_menu.map_opacity=g_map_opacity;port_menu.readable_font=g_readable_font;port_menu.smooth=d2mini::g_smooth_frame;port_menu.belt_sequential=g_belt_sequential;port_menu.belt_refill=d2d::rules::g_belt_auto_refill;port_menu.sharp_panel_text=g_sharp_panel_text;port_menu.smooth_camera=g_smooth_camera;port_menu.vital_numbers=g_vital_numbers;port_menu.dual_core_scanout=d2mini::g_dual_core_scanout;
@@ -451,7 +567,15 @@ index 09e4aad..8fc3b7f 100644
      auto show_port=[&](const pad::Sample& sample){port_menu.world_big=g_world_big;port_menu.fast=g_fast_render;port_menu.map_opacity=g_map_opacity;port_menu.readable_font=g_readable_font;port_menu.smooth=d2mini::g_smooth_frame;port_menu.belt_sequential=g_belt_sequential;port_menu.belt_refill=d2d::rules::g_belt_auto_refill;port_menu.sharp_panel_text=g_sharp_panel_text;port_menu.smooth_camera=g_smooth_camera;port_menu.vital_numbers=g_vital_numbers;port_menu.dual_core_scanout=d2mini::g_dual_core_scanout;port_menu.sfx_volume=audio.master_volume;port_menu.music_volume=audio.music_volume;port_menu.capture(framebuffer);port_menu.show(sample);};
      gamepads.open_connected();
      std::uint32_t pad_last_ms = std::uint32_t(SDL_GetTicks());
-@@ -926,10 +927,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -901,6 +909,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+                 port_blocked_buttons[i]=port_blocked_buttons[i]&&pad_sample.held[i];
+                 if(port_blocked_buttons[i])pad_sample.held[i]=false;
+             }
++            g_skill_tip=!pad_sample.digital||(pad_sample[pad::Button::North]&&!pad_sample[pad::Button::Back]);
+             if(name_keyboard.open){
+                 pad_mapper.step({},pad_context,pad_dt,pad_elapsed);town.pad_move={};mouse.down=mouse.press_this_frame=mouse.release_this_frame=false;
+                 const auto key=[&](SDL_Keycode value){return std::ranges::find(name_keys,value)!=name_keys.end();};
+@@ -926,10 +935,10 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      else{d2d::log::warn("Save failed: {}",error);port_menu.open=true;port_menu.closing=false;port_menu.close_return=false;port_menu.fade_start=SDL_GetTicks()-100;}
                  }
                  if(port_menu.changed){
@@ -464,7 +588,7 @@ index 09e4aad..8fc3b7f 100644
                      if(scene&&town.speech.npc>=0){const auto old=town.speech;town.speech=start_speech(*scene,old.npc,old.string,old.start_ms);town.speech.voice=old.voice;}
                      if(scene&&town.npc_menu.npc>=0)layout_npc_menu(*scene,town.npc_menu,town.npc_menu.x+town.npc_menu.box_width/2,town.npc_menu.y+town.npc_menu.box_height/3);
                  }
-@@ -964,6 +965,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -964,6 +973,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  const auto add_button = [&](const Button& button) { if(!button.disabled)points.push_back({button.x + button.width/2, button.y + button.height/2}); };
                  if (screen == Screen::Title) for (const auto& button : title.buttons) add_button(button);
                  if (screen == Screen::OtherMultiplayer) for (const auto& button : other_multiplayer.buttons) add_button(button);
@@ -472,7 +596,7 @@ index 09e4aad..8fc3b7f 100644
                  if (screen == Screen::CharSelect && csu.delete_open) {
                      add_button(csu.delete_cancel); add_button(csu.delete_confirm);
                  } else if (screen == Screen::CharSelect && !csu.popup.empty()) add_button(csu.popup_ok);
-@@ -989,7 +991,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -989,7 +999,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              if(pad_actions.quick_sort&&town.inv_open&&!town.net_game&&!town.held&&!town.fight.dead()&&town.store.npc<0&&!town.cube_open&&!town.stash_open)
                  d2mini::arrange_inventory(scene->rules,town.world.character.items);
              if(pad_actions.quick_belt)town.pad_to_belt(mouse.x,mouse.y);
@@ -481,12 +605,12 @@ index 09e4aad..8fc3b7f 100644
              if(pad_actions.quick_drop)town.pad_drop(mouse.x,mouse.y);
              if (pad_actions.trade_press) town.pad_trade(mouse.x,mouse.y,pad_actions.fill_trade);
              if (pad_actions.tab_step != 0) town.pad_tab(pad_actions.tab_step);
-@@ -1106,20 +1108,21 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1106,20 +1116,21 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              }
              case Screen::Cinematics: {
                  if (prev_screen != Screen::Cinematics)             // entering: refresh what's unlocked
 -                    cin_ui = cinematics_ui(*scene, cinematics_unlocked(read_seen()));
-+                    cin_ui = cinematics_ui(*scene, g_has_cinematics ? 7 : cinematics_unlocked(read_seen()));
++                    cin_ui = cinematics_ui(*scene, cinematics_open());
                  for (int i = 0; i < 7; ++i) {
                      auto& entry = cin_ui.entry[std::size_t(i)];
                      if (i >= cin_ui.unlocked) { entry.hovered = entry.pressed = false; continue; }
@@ -506,7 +630,7 @@ index 09e4aad..8fc3b7f 100644
                  render_cinematics(framebuffer, *scene, cin_ui);
                  break;
              }
-@@ -1140,7 +1143,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1140,7 +1151,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      video_playing = false;
                      video_queue.clear();
                      // ACT04END skipped: the endgame screen still comes.
@@ -515,7 +639,7 @@ index 09e4aad..8fc3b7f 100644
                  }
                  for (auto& button : title.buttons) update_button(button, mouse, screen, quit);
                  if (screen == Screen::CharSelect) g_join_host = g_cli_join;   // SINGLE PLAYER
-@@ -1294,8 +1297,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1294,8 +1305,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      if (row0 < csu.scroll) csu.scroll = row0;
                      if (row0 > csu.scroll + kSlots - 2) csu.scroll = row0 - (kSlots - 2);
                  }
@@ -529,7 +653,7 @@ index 09e4aad..8fc3b7f 100644
                  csu.delete_btn.disabled = g_no_save || csu.selected < 0 || csu.selected >= count;
                  for (Button* button : {&csu.create_btn, &csu.convert_btn, &csu.delete_btn,
                                    &csu.cancel_btn, &csu.ok_btn})
-@@ -1310,7 +1316,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1310,7 +1324,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      render_charselect(framebuffer, *scene, csu, now_ms);
                      break;
                  }
@@ -538,7 +662,7 @@ index 09e4aad..8fc3b7f 100644
                  if (screen == Screen::InGame) {
                      auto header=scene->saves[std::size_t(csu.selected)];
                      if(g_join_host.empty()&&!csu.difficulty_confirmed&&d2d::d2s::unlocked_difficulty(header)>0){
-@@ -1417,6 +1423,14 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1417,6 +1431,14 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                      d2mini::crash_level=town.level?town.level->id:0;d2mini::crash_phase=2;
                      const d2d::font::TextScaleScope scope(fixed_panel&&g_ui_scale>100?100:d2d::font::g_text_scale);
                      const auto update_start=g_profile_render?render_clock_ns():0;
@@ -553,7 +677,7 @@ index 09e4aad..8fc3b7f 100644
                      town.update(framebuffer, mouse, keys_this_frame, screen, audio, now_ms, last_ms);
                      if(g_profile_render){const auto total=render_clock_ns()-update_start;g_render_profile.update_ns=total>g_render_profile.draw_ns?total-g_render_profile.draw_ns:0;}
                  }
-@@ -1555,8 +1569,9 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1555,8 +1577,9 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              // ponytail: frame 0 idle, the closed hand (7) while pressed;
              // D2 plays the grab frames in between.
              const int cursor_dx = (fb_width(framebuffer) - int(kScreenWidth)) / 2;
@@ -564,7 +688,7 @@ index 09e4aad..8fc3b7f 100644
              } else if (screen == Screen::InGame && town.identify_with >= 0 && scene->cursor_buysell.frames_per_direction() > 0) {
                  // An identify pick: cursor state 6, buysell's frame = Books.txt
                  // SpellIcon (0; S->C 0x3f, FUN_00468010), bottom 0x21 below the
-@@ -1574,7 +1589,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1574,7 +1597,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  const int x0=cursor_x+cursor_dx+frame.offset_x,y0=cursor_y+frame.offset_y-int(frame.height)+1;
                  for(int y=0;y<int(frame.height);++y)for(int x=0;x<int(frame.width);++x)if(auto idx=frame.pixels[y*frame.width+x]){
                      const int px=x0+x,py=y0+y;if(px<0||px>=fb_width(framebuffer)||py<0||py>=600)continue;
@@ -573,18 +697,30 @@ index 09e4aad..8fc3b7f 100644
                      for(int c=0;c<3;++c)dst[c]=std::uint8_t((rgb[c]*alpha+dst[c]*(255-alpha)+127)/255);
                  }
              }
-@@ -1590,8 +1605,8 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1590,8 +1613,12 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
                  const d2d::font::TextScaleScope fixed(100);
                  const auto& hint_font=scene->readable_font.glyph_count()?scene->readable_font:scene->font;
                  const bool inventory=town.inv_open&&town.store.npc<0;
 -                const std::string first=inventory?"SEL+Y: Belt  SEL+X: Drop  SEL+START: Arrange":town.store.npc>=0?"Y: Buy/sell  SEL+Y: Fill  L/R: Tabs":"";
 -                const std::string second="D-PAD: Select  Hold SELECT: Cursor  A: Back";
-+                const std::string first=inventory&&town.stash_open&&!town.cube_open?"X: Stash / inventory  SEL+Y: Belt  SEL+X: Drop":inventory?"SEL+Y: Belt  SEL+X: Drop  SEL+START: Arrange":town.store.npc>=0?"Y: Buy/sell  SEL+Y: Fill  L/R: Tabs":"";
++                const std::string first=inventory&&town.stash_open&&!town.cube_open?"X: Stash / inventory  SEL+Y: Belt  SEL+X: Drop":inventory?"SEL+Y: Belt  SEL+X: Drop  SEL+START: Arrange":town.store.npc>=0?"Y: Buy/sell  SEL+Y: Fill  L/R: Tabs":town.tree_open?"Hold X: Skill description":"";
++#ifdef D2D_RGDS
 +                const std::string second="D-PAD: Select  R-STICK: Cursor  A: Back";
++#else
++                const std::string second=town.merc_open?"D-PAD: Select  L: Heal the mercenary  A: Back":"D-PAD: Select  Hold SELECT: Cursor  A: Back";
++#endif
                  const int top=first.empty()?566:542;
                  for(int y=top;y<600;++y)for(int x=0;x<800;++x){auto* pixel=framebuffer.data()+(y*800+x)*4;pixel[0]=pixel[1]=pixel[2]=0;pixel[3]=255;}
                  if(!first.empty())d2mini::draw_control_hint(hint_font,framebuffer,scene->pal,(800-hint_font.measure(first))/2,546,first);
-@@ -1622,6 +1637,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+@@ -1599,6 +1626,7 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
+             }
+         }
+         if(scene&&screen==Screen::InGame&&!port_menu.open)draw_pending_hover_text(framebuffer,*scene);
++        if(scene&&screen==Screen::InGame&&!port_menu.open&&!g_hud_below)town.draw_notice(framebuffer,g_panel_hud_hidden?500:445,150);
+         if(scene&&screen==Screen::InGame&&!port_menu.open)town.gold_pad.draw(framebuffer,*scene);
+         const std::uint32_t t_after_render = std::uint32_t(SDL_GetTicks());
+         // Skip GPU work when the window is minimized — Metal's swapchain
+@@ -1622,6 +1650,11 @@ int run_windowed(std::vector<std::uint8_t>& framebuffer,
              if (auto* device = d2mini::current()) {
                  d2mini::crash_phase=6;
                  const auto width=unsigned(fb_width(framebuffer));
@@ -596,7 +732,7 @@ index 09e4aad..8fc3b7f 100644
                  if (screen==Screen::InGame && !port_menu.open && !town.game_menu.open)
                      device->present_swap(framebuffer, width, kScreenHeight);
                  else device->present(framebuffer, width, kScreenHeight);
-@@ -1874,6 +1894,9 @@ int main(int argc, char** argv) try {
+@@ -1874,6 +1907,9 @@ int main(int argc, char** argv) try {
  #ifdef D2D_MIYOO
      if (miyoo) {
          d2mini::enable(); headless = true;
@@ -606,7 +742,7 @@ index 09e4aad..8fc3b7f 100644
          if (!std::getenv("D2D_LOOPBACK")) SDL_setenv_unsafe("D2D_SILENT", "1", 1);
          SDL_setenv_unsafe("D2D_SERIAL_LOADING", "1", 1);
          SDL_setenv_unsafe("D2D_FAST_RENDER", "1", 1);
-@@ -1887,7 +1910,7 @@ int main(int argc, char** argv) try {
+@@ -1887,7 +1923,7 @@ int main(int argc, char** argv) try {
      std::vector<std::uint8_t> framebuffer(std::size_t(kScreenWidth) * kScreenHeight * 4, 0);
      for (std::size_t i = 3; i < framebuffer.size(); i += 4) framebuffer[i] = 0xFF;
      g_fast_render = cfg["fast_render"]!="0";
@@ -615,7 +751,7 @@ index 09e4aad..8fc3b7f 100644
      d2d::font::g_text_scale = d2mini::PortUI::valid_scale(cfg.contains("text_scale")&&!cfg["text_scale"].empty()?std::atoi(cfg["text_scale"].c_str()):200);
      g_ui_scale=!cfg.contains("ui_scale")||cfg["ui_scale"].empty()||std::atoi(cfg["ui_scale"].c_str())>100?125:100;
      g_world_big=!cfg.contains("world_big")||cfg["world_big"].empty()?1:cfg["world_big"]=="2"?2:cfg["world_big"]=="1"?1:0;g_loot_near=true;g_dim_loot=cfg["dim_loot"]!="0";
-@@ -1898,7 +1921,7 @@ int main(int argc, char** argv) try {
+@@ -1898,7 +1934,7 @@ int main(int argc, char** argv) try {
      d2mini::g_dual_core_scanout=cfg["dual_core_scanout"]!="0";
      g_readable_font=cfg.contains("readable_font")&&cfg["readable_font"]!="0"&&!cfg["readable_font"].empty();d2mini::g_smooth_frame=true;
      g_port_sound=cfg["port_sound"]!="0";
@@ -922,7 +1058,7 @@ index ba4de62..bfa879b 100644
                  }
              }
 diff --git a/apps/d2d/skilltree.cpp b/apps/d2d/skilltree.cpp
-index 7f0fd3a..b650cf1 100644
+index 7f0fd3a..64c93c8 100644
 --- a/apps/d2d/skilltree.cpp
 +++ b/apps/d2d/skilltree.cpp
 @@ -11,7 +11,9 @@
@@ -971,7 +1107,8 @@ index 7f0fd3a..b650cf1 100644
          }
          if (mouse_x > icon_x && mouse_x < icon_x + 0x30 && mouse_y > icon_y - 0x30 && mouse_y < icon_y) hover = int(i);
      }
-     if (hover < 0) return;
+-    if (hover < 0) return;
++    if (hover < 0 || !g_skill_tip) return;
      const auto& skill = list[std::size_t(hover)];
 -    if (skill.name.empty()) return;
 -    const auto name = lookup_string(scene, skill.name);
@@ -1027,15 +1164,17 @@ index 7f0fd3a..b650cf1 100644
      const auto [icon_x, icon_y] = skill_icon_at(skill);
      draw_hover_text(framebuffer, scene, lines, icon_x, icon_x + 0x30, icon_y, icon_y - 0x30, text_scale);
 diff --git a/apps/d2d/skilltree.hpp b/apps/d2d/skilltree.hpp
-index b230d81..a452dc9 100644
+index b230d81..937a250 100644
 --- a/apps/d2d/skilltree.hpp
 +++ b/apps/d2d/skilltree.hpp
-@@ -50,8 +50,9 @@ const std::vector<TreeLabel> kTreeTabs[7] = {
+@@ -50,8 +50,11 @@ const std::vector<TreeLabel> kTreeTabs[7] = {
  // at baseline 140), and each skill of the tab: icon frame IconCel (+1
  // while pressed), greyed when it can't take a point (draw colour 5), its
  // level at (x + 48, bottom + 12) when learned (4 left for two digits).
 -// Grey is a 50% darken; hover shows the name and localized description.
 +// Grey is a 50% darken; hover shows the whole description (game::skill_tree_tip), its numbers through `env`.
++// g_skill_tip: whether that description is wanted now; the pad asks for it by holding X.
++inline bool g_skill_tip = true;
  void draw_skill_tree(std::vector<std::uint8_t>& framebuffer, const Scene& scene, int cls, int tab,
 -                     const std::array<std::uint8_t, 30>& levels, const d2d::d2s::Stats& stats, int pressed, int mouse_x, int mouse_y);
 +                     const std::array<std::uint8_t, 30>& levels, const d2d::d2s::Stats& stats, int pressed, int mouse_x, int mouse_y,
@@ -1063,7 +1202,7 @@ index 4322d1a..d7adf4a 100644
      }
      return menu;
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 01baa9a..bab7534 100644
+index 01baa9a..bdcdd0e 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -183,6 +183,7 @@ void view_units(const Scene& scene, const View& view, float camera_x, float came
@@ -1134,7 +1273,7 @@ index 01baa9a..bab7534 100644
              if (key == SDLK_T) { merc_open=false; tree_open = !tree_open; if (tree_open) { inv_open = false; imbue_with = -1; } }   // both right-hand panels
              if (key == SDLK_O && !net_game) {
                  merc_open=!merc_open;
-@@ -967,7 +972,10 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -967,10 +972,14 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
              skillbar.key(key, mouse.x, mouse.y);                // F1-F8
              if(!net_game&&key>=SDLK_F1&&key<=SDLK_F8)world.character.header.hotkeys=character.header.hotkeys;
              if (key == SDLK_GRAVE) belt_open = !belt_open;      // D2's "Show Belt" key
@@ -1146,7 +1285,11 @@ index 01baa9a..bab7534 100644
              if (key == SDLK_C) { merc_open=false; char_open = !char_open; if (char_open) stash_open = cube_open = quest_log.open = false; }
              if (key == SDLK_Q) {merc_open=false;toggle_quest_log();}
              if (key == SDLK_ESCAPE && view.dead) { send(cmd::Resurrect{}); continue; }
-@@ -989,6 +997,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
++            if(key==SDLK_F11&&merc_open&&!net_game&&world.fight.merc){feed_merc_touch();continue;}   // L feeds the mercenary
+             if(key==SDLK_F11||key==SDLK_F12){
+                 if(g_belt_sequential){
+                     const int id=d2d::rules::sequential_belt_item(character.items,key==SDLK_F11);
+@@ -989,6 +998,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  if(chosen>=0)send(cmd::UseItem{chosen});
              }
              if (key >= SDLK_1 && key <= SDLK_4) net.send(cmd::UseBelt{ int(key - SDLK_1), (SDL_GetModState() & SDL_KMOD_SHIFT) != 0 });
@@ -1154,7 +1297,7 @@ index 01baa9a..bab7534 100644
              if (key == SDLK_ESCAPE && skillbar.picking) { skillbar.picking = 0; continue; }   // the picker first
              // Esc (0x4690b0): the NPC's windows first, then the game menu
              // closes, else every Esc-closable panel at once (FUN_00456300;
-@@ -1107,7 +1116,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1107,7 +1117,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          const auto& belt = scene->belts[std::size_t(belt_index(*scene, character.items))];
          const auto& first_box = belt.box[0];
          const auto& fourth_box = belt.box[3];
@@ -1163,7 +1306,7 @@ index 01baa9a..bab7534 100644
              mouse.x >= first_box[0] && mouse.x <= fourth_box[1]
              && ((mouse.y >= first_box[2] && mouse.y <= first_box[3])
                  || (belt_open && mouse.y >= belt.box[std::size_t(std::max(belt.boxes - 1, 0))][2]
-@@ -1129,7 +1138,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1129,7 +1139,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          // With an identify scroll picked, a click names the item for it and ends the pick.
          if (identify_with >= 0 && mouse.press_this_frame) {
              const auto click = item_cursor_command(*scene, character.items, held, std::max(character.character_class, 0),
@@ -1172,7 +1315,7 @@ index 01baa9a..bab7534 100644
              if (const auto* to_cursor = click.cmd ? std::get_if<cmd::ToCursor>(&*click.cmd) : nullptr) net.send(cmd::IdentifyWith{ identify_with, to_cursor->item });
              identify_with = -1;
              item_click = true;
-@@ -1138,7 +1147,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1138,7 +1148,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          if (!inv_open) imbue_with = -1;
          if (imbue_with >= 0 && mouse.press_this_frame && !item_click) {
              const auto click = item_cursor_command(*scene, character.items, held, std::max(character.character_class, 0),
@@ -1181,7 +1324,7 @@ index 01baa9a..bab7534 100644
              if (click.cmd && std::holds_alternative<cmd::ToCursor>(*click.cmd)) {
                  net.send(*click.cmd);
                  net.send(cmd::Imbue{ imbue_with });
-@@ -1153,7 +1162,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1153,7 +1163,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  item_click = true;
              } else {
                  const auto click = item_cursor_command(*scene, character.items, held, std::max(character.character_class, 0),
@@ -1190,7 +1333,7 @@ index 01baa9a..bab7534 100644
                  if (click.cmd) net.send(*click.cmd);
                  item_click = click.consumed;
              }
-@@ -1163,7 +1172,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1163,7 +1173,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          // stash or belt is drunk.
          if (mouse.rpress_this_frame && !held && store.npc < 0 && npc_menu.npc < 0 && speech.npc < 0) {
              const auto click = item_cursor_command(*scene, character.items, held, std::max(character.character_class, 0),
@@ -1199,7 +1342,7 @@ index 01baa9a..bab7534 100644
              const auto* to_cursor = click.cmd ? std::get_if<cmd::ToCursor>(&*click.cmd) : nullptr;
              const auto used = to_cursor ? std::ranges::find(character.items, to_cursor->item, &d2d::d2s::Item::id) : character.items.end();
              if (imbue_with >= 0) imbue_with = -1;                             // a right-click drops the imbue pick too
-@@ -1209,7 +1218,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1209,7 +1219,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          // The Quest Log button (UI 0x11): pressed with a click (FUN_004a2a20),
          // let go over it it goes and the log opens on its quest (FUN_004a4110).
          if (const auto quest_button = quest_log_button_now(); quest_button.x0 >= 0) {
@@ -1208,7 +1351,7 @@ index 01baa9a..bab7534 100644
              if (mouse.press_this_frame && over) { quest_log.button_down = true; audio.play_sfx(*scene, d2d::rules::sound_ids::kCursorButtonClick, 1.f, 0); }
              if (mouse.release_this_frame) {
                  if (quest_log.button_down && over) { quest_log.button = false; toggle_quest_log(); }
-@@ -1497,8 +1506,8 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1497,8 +1507,8 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          // (Sounds.txt 4, FUN_004a66e0 / FUN_004a6790); let go over it and it
          // opens the character panel / tree (FUN_004a6840 / FUN_004a6920).
          const auto shown = level_buttons_now();
@@ -1219,7 +1362,7 @@ index 01baa9a..bab7534 100644
          if (shown.stats_x < 0) stats_down = false;          // hidden lets go (FUN_004a6b30)
          if (shown.skills_x < 0) skills_down = false;
          const bool level_click = mouse.press_this_frame && (on_stats || on_skills);
-@@ -1510,7 +1519,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1510,7 +1520,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
          }
          // The run button: the same press and click (FUN_00499500); let go
          // over it and run toggles, as R does (FUN_004996a0).
@@ -1228,7 +1371,7 @@ index 01baa9a..bab7534 100644
          const bool run_click = mouse.press_this_frame && on_run;
          if (run_click) { run_down = true; audio.play_sfx(*scene, d2d::rules::sound_ids::kCursorButtonClick, 1.f, 0); }
          if (mouse.release_this_frame) {
-@@ -1525,7 +1534,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
+@@ -1525,7 +1535,7 @@ auto Town::update(std::vector<std::uint8_t>& framebuffer, const Mouse& frame_mou
                  if(mouse.x>=box[0]&&mouse.x<box[0]+box[2]&&mouse.y>=box[1]-24&&mouse.y<box[1]){const int set=(mouse.x-box[0])>=box[2]/2?1:0;if(int(character.header.weapon_set)!=set)send(cmd::SwapWeapons{});break;}
              }
          }
@@ -1237,7 +1380,7 @@ index 01baa9a..bab7534 100644
          if (held && mouse.press_this_frame && !item_click && !over_panel && !over_belt && !menu_click && !bar_click && !level_click && !run_click
              && npc_menu.npc < 0 && speech.npc < 0 && store.npc < 0 && have_world)
              net.send(cmd::Drop{ held->id });
-@@ -1643,7 +1652,7 @@ auto Town::pad_act() -> void {
+@@ -1643,7 +1653,7 @@ auto Town::pad_act() -> void {
                  || npc.operate_fn == 47 || npc.operate_fn == 50); // ordinary stairs
          };
          const bool left = !pad_move.alt;
@@ -1246,7 +1389,7 @@ index 01baa9a..bab7534 100644
          const auto* row=scene->skills.get(skill);const bool corpses=row&&row->target_corpse;
          std::vector<pad::Candidate> monsters;
          for (const auto& monster : view.monsters){
-@@ -1729,7 +1738,7 @@ auto Town::pad_act() -> void {
+@@ -1729,7 +1739,7 @@ auto Town::pad_act() -> void {
                  send(cmd::Interact{people[std::size_t(pick)].id});return;
              }
              std::vector<pad::Candidate> drops;
@@ -1255,7 +1398,7 @@ index 01baa9a..bab7534 100644
              const int drop=pad::pick_target(hero_x,hero_y,pad_face_x,pad_face_y,drops,-1,pad::Aim{g_loot_near?6.f:3.5f,g_loot_near?6.f:3.5f,-1.f});
              if (const int pick=drop; pick >= 0) {
                  send(cmd::Pickup{ drops[std::size_t(pick)].id });
-@@ -1773,9 +1782,9 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
+@@ -1773,9 +1783,9 @@ auto Town::pad_focus() const -> std::optional<PadFocus> {
              const auto rows = skillbar.rows(on_left);
              for (std::size_t row = 0; row < rows.size(); ++row)
                  for (std::size_t col = 0; col < rows[row].size(); ++col)
@@ -1267,7 +1410,7 @@ index 01baa9a..bab7534 100644
                      }
              return PadFocus{ 3000 + skillbar.picking, (on_left ? SkillBar::kButtonLeftX : SkillBar::kButtonRightX) + SkillBar::kIcon / 2, int(kScreenHeight) - SkillBar::kIcon / 2 };
          }
-@@ -1887,7 +1896,8 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
+@@ -1887,7 +1897,8 @@ auto Town::pad_snap_points() const -> std::vector<pad::Point> {
              for (std::size_t row = 0; row < rows.size(); ++row)
                  for (std::size_t col = 0; col < rows[row].size(); ++col) {
                      const auto [x, y] = skillbar.picker_at(rows, on_left, int(row), int(col));
@@ -1277,7 +1420,7 @@ index 01baa9a..bab7534 100644
                  }
              if(skillbar.compact_layout){const d2mini::CompactHudLayout l(g_ui_scale);for(int i:{5,6}){const auto&r=l.pieces[i].target;centre(r.x,r.y,r.w,r.h);}}
              else for (const int x : { SkillBar::kButtonLeftX, SkillBar::kButtonRightX }) centre(x, int(kScreenHeight) - SkillBar::kIcon, SkillBar::kIcon, SkillBar::kIcon);
-@@ -1912,12 +1922,48 @@ auto Town::pad_to_belt(int x,int y)->void{
+@@ -1912,12 +1923,48 @@ auto Town::pad_to_belt(int x,int y)->void{
   const auto& layout=scene->inv_layout[std::size_t(std::max(character.character_class,0))];
   if(!selected)for(const auto& i:character.items){if(i.location!=d2d::d2s::item_location::kStored||i.panel!=d2d::d2s::item_panel::kInventory)continue;
    auto rect=grid_rect(*scene,layout,i);if(x>=rect[0]&&x<rect[0]+rect[2]&&y>=rect[1]&&y<rect[1]+rect[3]){selected=&i;break;}}
@@ -1328,7 +1471,7 @@ index 01baa9a..bab7534 100644
  // Physical X in the expanded belt returns the selected item atomically.
  auto Town::pad_from_belt(int x,int y)->void{
   if(!scene||!belt_open||held||view.dead||store.npc>=0||net_game)return;
-@@ -2276,8 +2322,10 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
+@@ -2276,8 +2323,10 @@ auto Town::walk(const Mouse& mouse, bool over_ui, std::uint32_t frame_ms, std::u
              if (host_npc && host_npc->id != net_chat_npc) { net_chat_npc = host_npc->id; net_game->send_items({ c2s::npc_chat(true, 1, net_chat_npc) }); }
          }
          for (const auto& command : input(mouse, over_ui)) send(command);
@@ -1339,7 +1482,7 @@ index 01baa9a..bab7534 100644
          // Fixed ticks of kTickMs; after a stall, a few to catch up, then the
          // clock skips ahead (game.exe catches up one frame at most).
          if (world_ms == 0 || frame_ms - world_ms > 1000) world_ms = frame_ms - std::min<std::uint32_t>(frame_ms - last_ms, kTickMs);
-@@ -2322,7 +2370,7 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
+@@ -2322,7 +2371,7 @@ auto Town::handle(const Event& event, std::uint32_t frame_ms) -> void {
                  other_automaps[level_changed->from->layer] = std::move(automap);
                  automap = std::move(other_automaps[level->layer]);
                  if (!seen) load_automap(automap, automap_dir(world), character.name, scene->map_seed, level->layer);
@@ -1348,7 +1491,7 @@ index 01baa9a..bab7534 100644
              }
              hovered_npc = -1;
              // Camera history was rebased in the tick that crossed the level.
-@@ -2559,28 +2607,30 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2559,28 +2608,30 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          g_light_us = (SDL_GetTicksNS() - light_start_ns) / 1000;
          const auto scene_start_ns = SDL_GetTicksNS();
          g_panel_hud_hidden=g_compact_hud&&(merc_open||inv_open||char_open||tree_open||stash_open||cube_open||quest_log.open||waypoint.open||store.npc>=0);
@@ -1385,7 +1528,7 @@ index 01baa9a..bab7534 100644
  
          if(merc_open)draw_merc_panel(framebuffer,*scene,view,merc_label,mouse.x,mouse.y);
          if(!compact&&!g_panel_hud_hidden)skillbar.draw(framebuffer, held ? -1 : mouse.x, held ? -1 : mouse.y);
-@@ -2605,15 +2655,18 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2605,15 +2656,18 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              quest_log_close(quest_log, quest_bits(), quest_state());
          }
          quest_log_was_open = quest_log.open;
@@ -1406,7 +1549,7 @@ index 01baa9a..bab7534 100644
          const bool left_open = merc_open || char_open || stash_open || cube_open || store.npc >= 0 || waypoint.open || quest_log.open;
          if(compact) {
              const auto hud_started=SDL_GetTicksNS();
-@@ -2623,6 +2676,333 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2623,6 +2677,337 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
          } else if(!g_panel_hud_hidden)mini.draw(framebuffer, *scene, left_open, inv_open || tree_open, mouse.x, mouse.y);
          if(g_vital_numbers&&!g_panel_hud_hidden)d2mini::draw_vital_numbers(framebuffer,*scene,character.stats,compact);
          if (game_menu.open) game_menu.draw(framebuffer, *scene);
@@ -1481,6 +1624,18 @@ index 01baa9a..bab7534 100644
 +    }
 +
 +// The belt's upper rows on the bottom screen, and a frame on the box just touched.
++auto Town::draw_notice(std::vector<std::uint8_t>& out, int top, int scale) const -> void {
++        if (!scene || touch_notice.empty() || std::int32_t(touch_notice_until - now_ms) <= 0 || out.size() != 800 * 600 * 4) return;
++        const auto& pal = scene->act_pal.entries().empty() ? scene->pal : scene->act_pal;
++        const d2d::font::TextScaleScope text_scale(scale);
++        const d2d::font::TextWeightScope weight(scene->use_readable());
++        const auto& font = scene->readable(scene->font);
++        const int width = font.measure(touch_notice), left = std::max(4, (800 - width) / 2);
++        for (int y = top - 4; y < top + font.line_height() + 4; ++y)
++            for (int x = std::max(0, left - 8); x < std::min(800, left + width + 8); ++x) std::memset(&out[std::size_t(y * 800 + x) * 4], 0, 3);
++        font.draw_tinted(out, 800, 600, pal, left, top, touch_notice, 255, 220, 130);
++    }
++
 +auto Town::draw_belt_touch() -> void {
 +        const auto& belt = scene->belts[std::size_t(belt_index(*scene, character.items))];
 +        const auto& pal = scene->act_pal.entries().empty() ? scene->pal : scene->act_pal;
@@ -1497,15 +1652,7 @@ index 01baa9a..bab7534 100644
 +            const auto& b = d2mini::CompactHudLayout(g_ui_scale).belt_slots[std::size_t(touched_box)].target;
 +            frame(b.x, b.y, b.w, b.h, true);
 +        }
-+        if (!touch_notice.empty() && std::int32_t(touch_notice_until - now_ms) > 0) {
-+            const d2d::font::TextScaleScope scale(100);
-+            const d2d::font::TextWeightScope weight(scene->use_readable());
-+            const auto& font = scene->readable(scene->font);
-+            const int width = font.measure(touch_notice), left = std::max(4, (800 - width) / 2), top = 450;
-+            for (int y = top - 4; y < top + font.line_height() + 4; ++y)
-+                for (int x = std::max(0, left - 8); x < std::min(800, left + width + 8); ++x) put(x, y, 0, 0, 0);
-+            font.draw_tinted(g_bottom, 800, 600, pal, left, top, touch_notice, 255, 220, 130);
-+        }
++        draw_notice(g_bottom, 450, 100);
 +        if (belt_open) return;                                    // the expanded belt shows them above the first row
 +        for (int box = 4; box < belt.boxes && box < 16; ++box) {
 +            const auto [left, top, width, height] = belt_touch(box);
@@ -1741,10 +1888,10 @@ index 01baa9a..bab7534 100644
  
  
 diff --git a/apps/d2d/town.hpp b/apps/d2d/town.hpp
-index 4a241e3..575eb2c 100644
+index 4a241e3..3620588 100644
 --- a/apps/d2d/town.hpp
 +++ b/apps/d2d/town.hpp
-@@ -351,6 +351,28 @@ struct Town {
+@@ -351,6 +351,29 @@ struct Town {
      int view_act() const;
      int view_palette() const;
      bool compact_hud_active() const;
@@ -1754,6 +1901,7 @@ index 4a241e3..575eb2c 100644
 +    void draw_belt_touch();
 +    bool pad_stash(int x, int y);                                // X with the stash open
 +    void say_once(const std::string& text);
++    void draw_notice(std::vector<std::uint8_t>& out, int top, int scale) const;   // 800x600
 +    // Belt box 4..15 on the bottom screen: row 2 is the first column on the left, and so on.
 +    static constexpr std::array<int, 4> belt_touch(int box) { return { 4 + (box / 4 - 1) * 78, 100 + box % 4 * 69, 76, 68 }; }   // under the portrait, above the quest button
 +    void feed_merc_touch();                                      // a tap on the portrait
@@ -1808,6 +1956,25 @@ index 168ecee..95e3eee 100644
  void draw_npc_menu(std::vector<std::uint8_t>& framebuffer, const Scene& scene, const NpcMenuState& menu,
                     int mouse_x, int mouse_y, std::uint32_t now_ms);
  
+diff --git a/apps/d2d/video.hpp b/apps/d2d/video.hpp
+index d885998..e91100b 100644
+--- a/apps/d2d/video.hpp
++++ b/apps/d2d/video.hpp
+@@ -137,7 +137,13 @@ private:
+                 pending_t_ = frame_->best_effort_timestamp == AV_NOPTS_VALUE ? 0.0
+                            : double(frame_->best_effort_timestamp) * av_q2d(fmt_->streams[vstream_]->time_base);
+                 sws_ = sws_getCachedContext(sws_, frame_->width, frame_->height, AVPixelFormat(frame_->format),
+-                                            out_w_, out_h_, AV_PIX_FMT_RGBA, SWS_BILINEAR, nullptr, nullptr, nullptr);
++                                            out_w_, out_h_, AV_PIX_FMT_RGBA,
++#ifdef __arm__
++                                            SWS_FAST_BILINEAR,
++#else
++                                            SWS_BILINEAR,
++#endif
++                                            nullptr, nullptr, nullptr);
+                 std::uint8_t* dst[1] = { pending_.data() };
+                 if (pending_.size() != rgba_.size()) { pending_.resize(rgba_.size()); dst[0] = pending_.data(); }
+                 const int stride[1] = { out_w_ * 4 };
 diff --git a/apps/d2d/world_view.cpp b/apps/d2d/world_view.cpp
 index 6044334..1f6f7e5 100644
 --- a/apps/d2d/world_view.cpp
