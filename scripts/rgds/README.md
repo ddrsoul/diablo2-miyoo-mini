@@ -41,7 +41,7 @@ What differs from the Miyoo version:
 - three more of them: Mana After Each Kill works (#125), Ignore Target's Defense works (#126, here on the player's weapon only,
   as in later d2decomped; not on the mercenary's), and Find Item always rolls a drop when it succeeds (#127)
 - life after each kill and after each demon kill work, for the player and the mercenary, after later d2decomped
-- the title screen's Cinematics entry works and lists all seven videos when a video archive is there
+- the title screen's Cinematics entry works when a video archive is there and lists the videos the saves have reached
 - Russian: text, fonts, menus and item names with grammatical gender (`src/rgds/rus_text.hpp`,
   `src/rgds/rus_strings.inc`), optional archives with Russian speech and videos
 
