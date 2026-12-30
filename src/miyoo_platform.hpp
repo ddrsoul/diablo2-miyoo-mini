@@ -27,6 +27,7 @@ public:
     void present_swap(std::vector<std::uint8_t>& rgba, unsigned width, unsigned height);
     bool has_bottom() const;                               // RGDS only: a second screen
     std::optional<std::array<int, 2>> bottom_tap() const;  // where a finger landed there in this poll(), 800x600
+    bool bottom_held() const;                              // a finger is on it
     void present_bottom(std::vector<std::uint8_t>& rgba);  // 800x600; swaps the buffer
 private:
     struct Impl;

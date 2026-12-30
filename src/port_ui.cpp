@@ -25,8 +25,8 @@ namespace {
 #ifdef D2D_RGDS   // the right stick is the cursor
 #define D2D_CURSOR_LINES "Tap SELECT: Map"
 #define D2D_STICK_LINE "R-STICK: Cursor; B and X act on it",
-#define D2D_TOUCH_LINES "Tap the belt: Use the item there","Tap the belt in inventory: Put the chosen item","Tap a skill below: Choose another","Tap the mercenary: Give a healing potion",
-constexpr std::size_t control_count=29;
+#define D2D_TOUCH_LINES "Tap the belt: Use the item there","Tap the belt in inventory: Put the chosen item","Tap a skill below: Choose another","Tap a slot over Run: Use its skill","Hold the slot: Choose its skill","Tap the mercenary: Give a healing potion",
+constexpr std::size_t control_count=31;
 #else
 #define D2D_CURSOR_LINES "Tap SELECT: Map   Hold 1s: Cursor"
 #define D2D_STICK_LINE

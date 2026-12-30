@@ -324,6 +324,8 @@ void Platform::present_swap(std::vector<std::uint8_t>& rgba, unsigned width, uns
     if (!g_dual_core_scanout) impl_->presenter->flush();
 }
 
+bool Platform::bottom_held() const { return impl_->touch.down; }
+
 std::optional<std::array<int, 2>> Platform::bottom_tap() const {
     if (!impl_->tap) return {};
     return std::array{ (*impl_->tap)[0] * 800 / int(kWidth), (*impl_->tap)[1] * 600 / int(kHeight) };
