@@ -158,7 +158,11 @@ void draw_compact_hud(std::vector<std::uint8_t>& out,const Scene& s,const SkillB
    for(int x=0;x<layout.outer_w;++x,dst+=4)std::memcpy(dst,&dark_base,4);
   }
  }
- for(const auto&p:layout.pieces){if(!HudCanvas::staged_part(p.id))continue;if(p.id==HudPart::Stats&&!has_stats)continue;if(p.id==HudPart::Skills&&!has_skills)continue;canvas.blit(out,p);}
+ for(const auto&p:layout.pieces){if(!HudCanvas::staged_part(p.id))continue;
+#ifdef D2D_RGDS
+  if(p.id==HudPart::Bars&&g_hud_below)continue;   // a wider one is over the stamina
+#endif
+  if(p.id==HudPart::Stats&&!has_stats)continue;if(p.id==HudPart::Skills&&!has_skills)continue;canvas.blit(out,p);}
  auto material=[&](const std::uint32_t* pixels,int x,int y,int w,int h){for(int j=0;j<h;++j)std::memcpy(out.data()+((y+j)*800+x)*4,pixels+j*w,std::size_t(w)*4);};
  const std::uint32_t* slots[]{material_slot0.data(),material_slot1.data(),material_slot2.data(),material_slot3.data(),material_slot4.data(),material_slot5.data()};
  for(int i=0;i<6;++i)material(slots[i],layout.outer_x+i*84,slot_y,84,84);
