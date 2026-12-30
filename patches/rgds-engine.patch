@@ -921,6 +921,127 @@ index ba4de62..bfa879b 100644
                      }
                  }
              }
+diff --git a/apps/d2d/skilltree.cpp b/apps/d2d/skilltree.cpp
+index 7f0fd3a..b650cf1 100644
+--- a/apps/d2d/skilltree.cpp
++++ b/apps/d2d/skilltree.cpp
+@@ -11,7 +11,9 @@
+ #include <dc6.hpp>
+ #include <font.hpp>
+ #include <rules.hpp>
++#include <skill_text.hpp>
+ 
++#include <algorithm>
+ #include <array>
+ #include <cstddef>
+ #include <cstdint>
+@@ -48,7 +50,8 @@ int skill_tab_at(int mouse_x, int mouse_y) {
+ }
+ 
+ void draw_skill_tree(std::vector<std::uint8_t>& framebuffer, const Scene& scene, int cls, int tab,
+-                     const std::array<std::uint8_t, 30>& levels, const d2d::d2s::Stats& stats, int pressed, int mouse_x, int mouse_y) {
++                     const std::array<std::uint8_t, 30>& levels, const d2d::d2s::Stats& stats, int pressed, int mouse_x, int mouse_y,
++                     const d2d::rules::CalcEnv& env, int difficulty) {
+     if (cls < 0 || cls > 6) return;
+     const d2d::font::PanelTextScope crisp(g_sharp_panel_text&&g_ui_scale>100,true);
+     const d2d::font::TextContrastScope readable_tabs(true);
+@@ -114,6 +117,7 @@ void draw_skill_tree(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+     centred(scene.readable(scene.font), kTreeR - 0x41, kTreeR - 0x19, 140, std::to_string(pts));
+     const auto& list = scene.rules.class_skills[std::size_t(cls)];
+     const int clvl = int(stats.get(d2d::d2s::kLevel));
++    const auto& ids = scene.skills.class_ids[std::size_t(cls)];
+     int hover = -1;
+     for (std::size_t i = 0; i < list.size(); ++i) {
+         const auto& class_skill = list[i];
+@@ -121,41 +125,43 @@ void draw_skill_tree(std::vector<std::uint8_t>& framebuffer, const Scene& scene,
+         const auto [icon_x, icon_y] = skill_icon_at(class_skill);
+         const bool live = pts > 0 ? d2d::rules::can_learn(scene.rules, cls, int(i), levels, clvl) : levels[i] > 0;
+         dc6(scene.skill_icons[std::size_t(cls)], class_skill.icon + (int(i) == pressed ? 1 : 0), icon_x, icon_y, live ? 256 : 128);
+-        if (levels[i] > 0) {
+-            const auto& font = levels[i] > 9 ? (scene.font_small.line_height() > 0 ? scene.font_small : scene.font) : scene.font;
+-            font.draw(framebuffer, kScreenWidth, kScreenHeight, pal, icon_x + 0x30 - (levels[i] > 9 ? 4 : 0), icon_y + 0xc - int(font.sheet().frame(0, 0).height) + 1,
+-                   std::to_string(levels[i]));
++        // The level with what the gear adds, blue when that raises it (as the description counts it).
++        const int base_level = levels[i], shown_level = env.level && i < ids.size() ? env.level(ids[i]) : base_level;
++        if (shown_level > 0) {
++            const auto& font = shown_level > 9 ? (scene.font_small.line_height() > 0 ? scene.font_small : scene.font) : scene.font;
++            const int level_x = icon_x + 0x30 - (shown_level > 9 ? 4 : 0), level_y = icon_y + 0xc - int(font.sheet().frame(0, 0).height) + 1;
++            if (shown_level > base_level) font.draw_tinted(framebuffer, kScreenWidth, kScreenHeight, pal, level_x, level_y, std::to_string(shown_level), kTxtBlue[0], kTxtBlue[1], kTxtBlue[2]);
++            else font.draw(framebuffer, kScreenWidth, kScreenHeight, pal, level_x, level_y, std::to_string(shown_level));
+         }
+         if (mouse_x > icon_x && mouse_x < icon_x + 0x30 && mouse_y > icon_y - 0x30 && mouse_y < icon_y) hover = int(i);
+     }
+     if (hover < 0) return;
+     const auto& skill = list[std::size_t(hover)];
+-    if (skill.name.empty()) return;
+-    const auto name = lookup_string(scene, skill.name);
+-    if (!name) return;
+-
+-    std::vector<TextLine> lines{{u16_to_latin1(*name), {255, 208, 80}}};
+-    const auto& font = scene.readable(scene.font);
+-    int text_scale = std::min(scene.game_text_scale(), 130);
+-    for (const auto* key : {&skill.description, &skill.short_description}) {
+-        if (key->empty()) continue;
+-        const auto text = lookup_string(scene, *key);
+-        if (!text || text->empty()) continue;
+-        auto description = u16_to_latin1(*text);
+-        std::erase(description, '\r');
+-        // The string tables store the description's lines in bottom-up order.
+-        std::string ordered;
+-        std::string_view remainder = description;
+-        for (auto split = remainder.rfind('\n'); split != remainder.npos; split = remainder.rfind('\n')) {
+-            ordered.append(remainder.substr(split + 1));
+-            ordered += '\n';
+-            remainder = remainder.substr(0, split);
++    if (std::size_t(hover) >= ids.size()) return;
++    const int skill_id = ids[std::size_t(hover)], points = levels[std::size_t(hover)], lvl = env.level ? env.level(skill_id) : points;
++    const bool learned = std::ranges::any_of(levels, [](std::uint8_t level) { return level > 0; });
++    const auto tip = d2d::game::skill_text::to_lines(d2d::game::skill_tree_tip(scene, env, skill_id, lvl, points >= skill.max_level,
++                                                                               points == 0 && lvl > 0, learned, pts <= 0 && lvl <= 0, difficulty));
++    // The largest size at which it all fits, long lines broken; found again only when the text changes.
++    static std::string laid_out;
++    static std::vector<TextLine> lines;
++    static int text_scale = 0;
++    std::string all;
++    for (const auto& line : tip) { all += line.text; all += '\n'; }
++    if (const int most = std::min(scene.game_text_scale(), 130); all != laid_out || text_scale > most) {
++        const auto& font = scene.readable(scene.font);
++        for (text_scale = most;; text_scale -= 5) {
++            lines.clear();
++            int height = 0;
++            for (const auto& line : tip) {
++                const auto layout = d2mini::fit_text(font, line.text, 520, 1000, text_scale, text_scale);
++                height = layout.line_height + 3;
++                if (layout.lines.size() <= 1) lines.push_back(line);
++                else for (const auto& piece : layout.lines) lines.push_back({ piece, line.rgb });
++            }
++            if (height * int(lines.size()) <= 580 || text_scale <= 75) break;
+         }
+-        ordered.append(remainder);
+-        const auto layout = d2mini::fit_text(font, ordered, 400, 385, text_scale, 75);
+-        text_scale = layout.scale;
+-        for (const auto& line : layout.lines) lines.push_back({line, kTxtWhite});
+-        break;
++        laid_out = std::move(all);
+     }
+     const auto [icon_x, icon_y] = skill_icon_at(skill);
+     draw_hover_text(framebuffer, scene, lines, icon_x, icon_x + 0x30, icon_y, icon_y - 0x30, text_scale);
+diff --git a/apps/d2d/skilltree.hpp b/apps/d2d/skilltree.hpp
+index b230d81..a452dc9 100644
+--- a/apps/d2d/skilltree.hpp
++++ b/apps/d2d/skilltree.hpp
+@@ -50,8 +50,9 @@ const std::vector<TreeLabel> kTreeTabs[7] = {
+ // at baseline 140), and each skill of the tab: icon frame IconCel (+1
+ // while pressed), greyed when it can't take a point (draw colour 5), its
+ // level at (x + 48, bottom + 12) when learned (4 left for two digits).
+-// Grey is a 50% darken; hover shows the name and localized description.
++// Grey is a 50% darken; hover shows the whole description (game::skill_tree_tip), its numbers through `env`.
+ void draw_skill_tree(std::vector<std::uint8_t>& framebuffer, const Scene& scene, int cls, int tab,
+-                     const std::array<std::uint8_t, 30>& levels, const d2d::d2s::Stats& stats, int pressed, int mouse_x, int mouse_y);
++                     const std::array<std::uint8_t, 30>& levels, const d2d::d2s::Stats& stats, int pressed, int mouse_x, int mouse_y,
++                     const d2d::rules::CalcEnv& env, int difficulty);
+ 
+ }  // namespace d2d::client
 diff --git a/apps/d2d/store.cpp b/apps/d2d/store.cpp
 index 4322d1a..d7adf4a 100644
 --- a/apps/d2d/store.cpp
@@ -942,7 +1063,7 @@ index 4322d1a..d7adf4a 100644
      }
      return menu;
 diff --git a/apps/d2d/town.cpp b/apps/d2d/town.cpp
-index 01baa9a..c9141b9 100644
+index 01baa9a..bab7534 100644
 --- a/apps/d2d/town.cpp
 +++ b/apps/d2d/town.cpp
 @@ -183,6 +183,7 @@ void view_units(const Scene& scene, const View& view, float camera_x, float came
@@ -1264,7 +1385,7 @@ index 01baa9a..c9141b9 100644
  
          if(merc_open)draw_merc_panel(framebuffer,*scene,view,merc_label,mouse.x,mouse.y);
          if(!compact&&!g_panel_hud_hidden)skillbar.draw(framebuffer, held ? -1 : mouse.x, held ? -1 : mouse.y);
-@@ -2605,6 +2655,9 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+@@ -2605,15 +2655,18 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
              quest_log_close(quest_log, quest_bits(), quest_state());
          }
          quest_log_was_open = quest_log.open;
@@ -1274,7 +1395,9 @@ index 01baa9a..c9141b9 100644
          if (quest_log.open && draw_quest_log(framebuffer, *scene, quest_log, quest_bits(), quest_state(), frame_ms, character.expansion, mouse.x, mouse.y))
              questdone_sound = true;                    // cursor_questdone
          if (tree_open)
-@@ -2613,7 +2666,7 @@ auto Town::draw_view(std::vector<std::uint8_t>& framebuffer, std::vector<std::ui
+             draw_skill_tree(framebuffer, *scene, int(kUiToSaveClass[ui_cls]), tree_tab, character.stats.skills, character.stats,
+-                            skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y);
++                            skill_pressed, held ? -1 : mouse.x, held ? -1 : mouse.y, std::as_const(world.fight).calc_env(), world.fight.game_difficulty);
          if (waypoint.open)
              draw_waypoints(framebuffer, *scene, waypoint, character.header, character.expansion, level->id, mouse.x, mouse.y);
          if(!compact&&!g_panel_hud_hidden)draw_level_buttons(framebuffer, *scene, level_buttons_now(), mouse.x, mouse.y);   // after the panels, as the frame's draw
@@ -3317,7 +3440,7 @@ index c14f878..f59ff2a 100644
      [[nodiscard]] MercGear merc_gear() const;
      // Its maximum life with its gear.
 diff --git a/components/game/gamedata.hpp b/components/game/gamedata.hpp
-index a880797..e6a61b6 100644
+index a880797..beac9ec 100644
 --- a/components/game/gamedata.hpp
 +++ b/components/game/gamedata.hpp
 @@ -553,10 +553,14 @@ struct GameData {
@@ -3344,7 +3467,7 @@ index a880797..e6a61b6 100644
      } item_names;
      // What the hover text (item_lines, FUN_0048dd90) reads off the items
      // record by code: wclass (+0xc0), mindam/maxdam (+0xfe/+0xff),
-@@ -767,6 +771,13 @@ struct GameData {
+@@ -767,9 +771,22 @@ struct GameData {
                           std::string sub, hit_sub;
                           int light = 0; std::array<std::uint8_t,3> light_rgb{}; // original Light / Red / Green / Blue
                           int size = 0;    // Size: its unit collision shape (rules::missile_touches; 0 strikes none)
@@ -3358,7 +3481,16 @@ index a880797..e6a61b6 100644
                           int trans = 0;   // Trans (record +0x18d): 1 additive, 2 multiply (FUN_004720xx: draw modes 3 / 4)
                         };
      std::unordered_map<std::string, MissileInfo> missiles;
-@@ -786,6 +797,7 @@ struct GameData {
++    // RGDS: every Missiles.txt row's numbers the skill descriptions read (`missiles` has only the rows in play).
++    struct MissileTip { int range = 0, lev_range = 0, min = 0, max = 0, etype = -1, emin = 0, emax = 0, hitshift = 8, elen = 0;
++                        std::array<int, 5> min_lev{}, max_lev{}, emin_lev{}, emax_lev{}, clt_params{}; std::array<int, 3> elen_lev{}, clt_hit_pars{};
++                        int param1 = 0, param2 = 0, param3 = 0, param4 = 0, param5 = 0, hit_par1 = 0, hit_par2 = 0, hit_par3 = 0, dmg_par1 = 0, dmg_par2 = 0;
++                        std::string sub; d2d::rules::Calc edmg_sym, dmg_sym; };
++    std::unordered_map<std::string, MissileTip> missile_tips;
+     std::array<Npc, 2> trap_fires;                         // objects 162 / 160, ON (a chest's traps 5 and 7)
+     Npc afterglow;                                         // object 131 (9b), OP: the "vile dog afterglow" the Dark Wanderer leaves
+     Npc red_portal; // permanent quest/cube portal, object 60
+@@ -786,6 +803,7 @@ struct GameData {
  
  // D2 TBL values are UTF-16; our font is Latin-1. Downcast char by char.
  inline std::string u16_to_latin1(std::u16string_view text) {
@@ -3366,7 +3498,7 @@ index a880797..e6a61b6 100644
      std::string out;
      out.reserve(text.size());
      for (char16_t code_unit : text) {
-@@ -942,7 +954,7 @@ Npc monster_npc(const GameData& game_data, const d2d::txt::Table& monstats, cons
+@@ -942,7 +960,7 @@ Npc monster_npc(const GameData& game_data, const d2d::txt::Table& monstats, cons
  // region is made at game start; the game seed then takes three more steps
  // (the object seed, sunitproxy, quests) before the first room rolls on it.
  struct ObjectRooms;                                     // objgroups.cpp
@@ -3375,7 +3507,7 @@ index a880797..e6a61b6 100644
      struct LevelState {
          std::vector<d2d::rules::Spawn> spawns;             // every spawn so far, level-relative subtiles
          std::vector<bool> up;                              // by Level::rooms index: its room1 made (and populated)
-@@ -1090,6 +1102,8 @@ d2d::rules::Rng room_objects(const GameData& game_data, Spawning& spawning, cons
+@@ -1090,6 +1108,8 @@ d2d::rules::Rng room_objects(const GameData& game_data, Spawning& spawning, cons
  // The level's collision as room_objects sees it (FUN_0064ca50's words, 0x27
  // off the rooms up), level subtiles row-major: drlg-dump drops.
  std::vector<std::uint16_t> object_collision(const Spawning& spawning, const Level& level);
@@ -3385,7 +3517,7 @@ index a880797..e6a61b6 100644
  std::unique_ptr<Level> finish_job(std::future<std::unique_ptr<Level>>& job, int id);
  void want_nearby(const GameData& game_data, const Level& level);
 diff --git a/components/game/gamedata_load.cpp b/components/game/gamedata_load.cpp
-index 5389112..349fb7f 100644
+index 5389112..c118995 100644
 --- a/components/game/gamedata_load.cpp
 +++ b/components/game/gamedata_load.cpp
 @@ -185,6 +185,7 @@ void load_monsters(GameData& game_data, const d2d::mpq::Stack& mpqs) {
@@ -3504,7 +3636,18 @@ index 5389112..349fb7f 100644
          auto& level_mon = game_data.level_mon[std::size_t(id)];
          level_mon.density = { num(text("MonDen")), num(text("MonDen(N)")), num(text("MonDen(H)")) };
          level_mon.umin = { num(text("MonUMin")), num(text("MonUMin(N)")), num(text("MonUMin(H)")) };
-@@ -479,6 +541,8 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -444,6 +506,10 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+         skill_tables.names.skills.emplace(std::string(skills_table.get(row, "skill")), id);
+         skill_tables.by_name.emplace(std::string(skills_table.get(row, "skill")), id);
+     }
++    const auto miss_calc = txt("misscalc"), missile_rows = txt("Missiles");      // RGDS: miss()'s names
++    for (std::size_t row = 0; row < miss_calc.size(); ++row) skill_tables.names.miss_operands.emplace_back(miss_calc.get(row, "code"));
++    for (std::size_t row = 0; row < missile_rows.size(); ++row)
++        if (!missile_rows.get(row, "Id").empty()) skill_tables.names.missiles.emplace(std::string(missile_rows.get(row, "Missile")), num(missile_rows.get(row, "Id")));
+     std::unordered_map<std::string, std::size_t> desc_row;
+     for (std::size_t row = 0; row < skill_desc.size(); ++row) desc_row.emplace(std::string(skill_desc.get(row, "skilldesc")), row);
+     int calcs = 0;
+@@ -479,6 +545,8 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
          skill_row.id = id;
          skill_row.name = text("skill"); skill_row.cls = text("charclass"); skill_row.desc = text("skilldesc");
          skill_row.srvstfunc = d2d::rules::ServerStartFunction(number("srvstfunc")); skill_row.srvdofunc = d2d::rules::ServerDoFunction(number("srvdofunc"));
@@ -3513,7 +3656,61 @@ index 5389112..349fb7f 100644
          skill_row.anim = text("anim"); skill_row.range = text("range"); skill_row.monanim = text("monanim");
          skill_row.aitype = number("aitype"); skill_row.attack_rank = number("attackrank"); skill_row.aibonus = number("aibonus"); skill_row.delay = calc("delay"); skill_row.progressive = text("progressive") == "1";
          skill_row.leftskill = text("leftskill") == "1"; skill_row.passive = text("passive") == "1"; skill_row.aura = text("aura") == "1";
-@@ -717,6 +781,13 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -538,6 +606,26 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+             skill_row.str_alt = skill_desc.get(found->second, "str alt");
+             skill_row.descdam = num(skill_desc.get(found->second, "descdam"));
+             skill_row.descatt = num(skill_desc.get(found->second, "descatt"));
++            skill_row.str_long = skill_desc.get(found->second, "str long"); skill_row.str_short = skill_desc.get(found->second, "str short"); skill_row.str_mana = skill_desc.get(found->second, "str mana");
++            for (std::size_t slot = 0; slot < 3; ++slot) skill_row.desc_missile[slot] = skill_desc.get(found->second, "descmissile" + std::to_string(slot + 1));
++            const auto desc_calc = [&](const std::string& column) {
++                d2d::rules::Calc out;
++                if (const auto expression = skill_desc.get(found->second, column); !expression.empty()) {
++                    std::string err;
++                    out = d2d::rules::compile_calc(expression, skill_tables.names, &err);
++                    ++calcs;
++                    if (!err.empty()) bad.push_back(std::string(text("skill")) + " " + column + ": " + err);
++                }
++                return out;
++            };
++            for (std::size_t line = 0; line < skill_row.desc_lines.size(); ++line) {
++                const std::string prefix = line < 6 ? "desc" : line < 10 ? "dsc2" : "dsc3", suffix = std::to_string(line < 6 ? line + 1 : line < 10 ? line - 5 : line - 9);
++                auto& into = skill_row.desc_lines[line];
++                into.func = num(skill_desc.get(found->second, prefix + "line" + suffix));
++                if (into.func == 0) continue;
++                into.text_a = skill_desc.get(found->second, prefix + "texta" + suffix); into.text_b = skill_desc.get(found->second, prefix + "textb" + suffix);
++                into.calc_a = desc_calc(prefix + "calca" + suffix); into.calc_b = desc_calc(prefix + "calcb" + suffix);
++            }
+             for (const auto& [column, into] : { std::pair{ "ddam calc1", &skill_row.ddam_calc1 }, std::pair{ "ddam calc2", &skill_row.ddam_calc2 } })
+                 if (const auto expression = skill_desc.get(found->second, column); !expression.empty()) {
+                     std::string err;
+@@ -547,6 +635,26 @@ void load_skills(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+                 }
+         }
+     }
++    for (std::size_t row = 0; row < missile_rows.size(); ++row) {      // RGDS: the descriptions' missiles
++        const auto number = [&](const std::string& column) { return num(missile_rows.get(row, column)); };
++        const std::string name(missile_rows.get(row, "Missile"));
++        if (name.empty()) continue;
++        auto& tip = game_data.missile_tips[name];
++        tip.range = number("Range"); tip.lev_range = number("LevRange"); tip.min = number("MinDamage"); tip.max = number("MaxDamage");
++        tip.emin = number("EMin"); tip.emax = number("Emax"); tip.hitshift = number("HitShift"); tip.elen = number("ELen"); tip.sub = missile_rows.get(row, "SubMissile1");
++        static constexpr std::array<std::string_view, 5> kElements = { "fire", "ltng", "cold", "pois", "mag" };
++        const auto element = std::ranges::find(kElements, missile_rows.get(row, "EType"));
++        tip.etype = missile_rows.get(row, "EType") == "frze" ? 2 : element == kElements.end() ? -1 : int(element - kElements.begin());
++        for (std::size_t i = 0; i < 5; ++i) {
++            const auto suffix = std::to_string(i + 1);
++            tip.min_lev[i] = number("MinLevDam" + suffix); tip.max_lev[i] = number("MaxLevDam" + suffix);
++            tip.emin_lev[i] = number("MinELev" + suffix); tip.emax_lev[i] = number("MaxELev" + suffix); tip.clt_params[i] = number("CltParam" + suffix);
++            if (i < 3) { tip.elen_lev[i] = number("ELevLen" + suffix); tip.clt_hit_pars[i] = number("cHitPar" + suffix); }
++        }
++        tip.param1 = number("Param1"); tip.param2 = number("Param2"); tip.param3 = number("Param3"); tip.param4 = number("Param4"); tip.param5 = number("Param5");
++        tip.hit_par1 = number("sHitPar1"); tip.hit_par2 = number("sHitPar2"); tip.hit_par3 = number("sHitPar3"); tip.dmg_par1 = number("dParam1"); tip.dmg_par2 = number("dParam2");
++        tip.edmg_sym = d2d::rules::compile_calc(missile_rows.get(row, "EDmgSymPerCalc"), skill_tables.names); tip.dmg_sym = d2d::rules::compile_calc(missile_rows.get(row, "DmgSymPerCalc"), skill_tables.names);
++    }
+     d2d::log::info("  Skills: {} rows, {} calcs, {} unreadable", skill_tables.rows.size(), calcs, bad.size());
+     for (const auto& failed : bad) d2d::log::info("  not implemented: calc {}", failed);
+ }
+@@ -717,6 +825,13 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
              overlay.frames = std::max(number("Frames"), 1); overlay.x = number("Xoffset"); overlay.y = number("Yoffset"); overlay.rate = number("AnimRate");
              overlay.trans = number("Trans"); overlay.radius = number("Radius"); overlay.init_radius = number("InitRadius"); overlay.predraw = number("PreDraw") != 0;
              overlay.height = { number("Height1"), number("Height2"), number("Height3"), number("Height4") };
@@ -3527,7 +3724,7 @@ index 5389112..349fb7f 100644
              game_data.overlays.emplace(std::string(overlay_table.get(row, "overlay")), std::move(overlay));
          }
      auto overlay = [&](std::string_view name) -> const GameData::OverlayInfo* {
-@@ -756,13 +827,19 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -756,13 +871,19 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
                  const auto level = std::size_t(std::stoi(std::string(level_text)));
                  if (level >= game_data.exp_next.size()) game_data.exp_next.resize(level + 1, -1);
                  game_data.exp_next[level] = std::stoll(std::string(experience_table.get(row, "Amazon")));
@@ -3547,7 +3744,7 @@ index 5389112..349fb7f 100644
          }
  
      // Items. ItemStatCost.txt only exists in the 1.14d patch data.
-@@ -1142,6 +1219,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
+@@ -1142,6 +1263,7 @@ void load_tables(GameData& game_data, const d2d::mpq::Stack& mpqs) {
      auto& item_names = game_data.item_names;
      item_names.unique   = keys("UniqueItems", "index", false);
      item_names.set      = keys("SetItems", "index", false);
@@ -3555,7 +3752,7 @@ index 5389112..349fb7f 100644
      item_names.prefix   = keys("MagicPrefix", "Name", true);
      {
          auto pairs = [&](const char* file_name, const char* mul, const char* add, bool all) {
-@@ -1561,7 +1639,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
+@@ -1561,7 +1683,8 @@ std::optional<GameData> open_game_data(const fs::path& data_dir, const fs::path&
          if (const auto d2char = find("d2char.mpq")) push(*d2char);
          // Sounds: expansion speech, speech, effects, music (Sounds.txt paths).
          // Console music streams short PCM chunks from this shared stack.
@@ -3865,6 +4062,634 @@ index 6c3160f..750360c 100644
          case opcode::kQuestMessage: { const int quest = i32(); command = cmd::QuestMessage{ quest, i32() }; break; }
          case opcode::kWaypoint: { const int npc = i32(); command = cmd::Waypoint{ npc, i32() }; break; }
          default: return std::nullopt;
+diff --git a/components/game/skill_text.hpp b/components/game/skill_text.hpp
+new file mode 100644
+index 0000000..03bc0a5
+--- /dev/null
++++ b/components/game/skill_text.hpp
+@@ -0,0 +1,622 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Skill tooltips as game.exe builds them (docs/research/re/skill-tooltips.md):
++// the skill tree's (FUN_004eef00) and the skill buttons' (FUN_004ef990),
++// from SkillDesc.txt's 17 lines through the line formats of FUN_004edea0.
++// game.exe appends the text bottom line first, '\n' between lines, colour
++// codes (0xff 'c' n) carrying on through what follows; that string is
++// kept here as built and turned into lines top to bottom at the end.
++// RGDS: taken from a later d2decomped revision; the missiles' numbers are in GameData::missile_tips, the
++// text is in the engine's own 8-bit encoding.
++#pragma once
++
++#include "gamedata.hpp"
++#include "item_text.hpp"
++
++#include <skills.hpp>
++
++#include <algorithm>
++#include <array>
++#include <cstddef>
++#include <cstdint>
++#include <memory>
++#include <string>
++#include <string_view>
++#include <utility>
++#include <vector>
++
++namespace d2d::game {
++
++namespace skill_text {
++
++inline constexpr char kColourLead = '\xff';
++inline constexpr int kTextWhite = 0, kTextRed = 1;
++
++// Missiles.txt's elemental / physical damage in 256ths with its synergies (FUN_0064b100, FUN_0064af20 ..).
++inline int missile_sum(const GameData& game_data, int base, const std::array<int, 5>& lev, const d2d::rules::Calc& sym, int shift,
++                       const d2d::rules::CalcEnv& env, int skill_id, int lvl) {
++    int damage = base + d2d::rules::level_bonus(lev, lvl);
++    if (const int bonus = sym.empty() ? 0 : d2d::rules::eval_calc(game_data.skills, sym, env, skill_id, lvl); bonus != 0)
++        damage += int(std::int64_t(damage) * bonus / 100);
++    return damage << (shift & 31);
++}
++inline int missile_elem(const GameData& game_data, const GameData::MissileTip& missile, const d2d::rules::CalcEnv& env, int skill_id, int lvl, bool max) {
++    return missile_sum(game_data, max ? missile.emax : missile.emin, max ? missile.emax_lev : missile.emin_lev, missile.edmg_sym, missile.hitshift, env, skill_id, lvl);
++}
++inline int missile_phys(const GameData& game_data, const GameData::MissileTip& missile, const d2d::rules::CalcEnv& env, int skill_id, int lvl, bool max) {
++    return missile_sum(game_data, max ? missile.max : missile.min, max ? missile.max_lev : missile.min_lev, missile.dmg_sym, missile.hitshift, env, skill_id, lvl);
++}
++
++// A monster's life and first attack's damage before the roll (FUN_006538a0).
++struct MonRanges { int min_hp = 0, max_hp = 0, a1_min = 0, a1_max = 0; };
++inline MonRanges monster_ranges(const d2d::rules::Monsters& monsters, int type, int difficulty) {
++    if (type < 0 || std::size_t(type) >= monsters.types.size() || monsters.lvl.empty()) return {};
++    const auto& type_info = monsters.types[std::size_t(type)];
++    const auto index = std::size_t(std::clamp(difficulty, 0, 2));
++    const auto& level_row = monsters.lvl[std::min<std::size_t>(std::size_t(std::max(type_info.level[index], 0)), monsters.lvl.size() - 1)];
++    const auto& per_difficulty = type_info.diff[index];
++    const auto pct = [&](int base, int percent) { return type_info.no_ratio ? percent : base * percent / 100; };
++    return { pct(level_row.hit_points[index], per_difficulty.min_hp), pct(level_row.hit_points[index], per_difficulty.max_hp),
++             pct(level_row.damage[index], per_difficulty.a1_min), pct(level_row.damage[index], per_difficulty.a1_max) };
++}
++
++inline constexpr std::uint16_t kNewline = 0xf9e, kColon = 0xf9d, kSpace = 0xf9b, kPercent = 0xfa1;
++inline constexpr std::uint16_t kSecond = 0x10ab, kSeconds = 0x10ac, kYard = 0x10c0, kYards = 0x10b6, kPerSecond = 0x10be;
++inline constexpr std::uint16_t kPercentWord = 0x10b3, kAverage = 0x10e2, kOver = 0x2b0e, kDuration = 0x10b0;
++
++// A SkillDesc line's text (a tbl key), "" for none (game.exe's 0x1506).
++inline std::string key_text(const GameData& game_data, std::string_view key) {
++    if (key.empty()) return {};
++    const auto found = lookup_string(game_data, key);
++    return found ? u16_to_latin1(*found) : std::string{};
++}
++
++inline std::string signed_number(int value, bool plus) { return (plus && value >= 0 ? "+" : "") + std::to_string(value); }
++
++// FUN_004e7430 / FUN_004e73e0: whole[.tenth].
++inline std::string tenths(int whole, int tenth, bool plus) {
++    return signed_number(whole, plus) + (tenth != 0 ? "." + std::to_string(tenth) : std::string{});
++}
++
++// A damage label by game.exe's EType (FUN_004e6f60): 1 fire, 2 lightning, 3 magic, 4 cold, 5 poison, 6 0xdc4;
++// another, none (0).
++constexpr std::uint16_t etype_label(int game_etype) {
++    constexpr std::array<std::uint16_t, 6> kLabel{ 0x10a1, 0x10a3, 0x10c3, 0x10a2, 0x10a4, 0xdc4 };
++    return game_etype >= 1 && game_etype <= 6 ? kLabel[std::size_t(game_etype - 1)] : std::uint16_t(0);
++}
++// The same by d2d's etype order (fire, lightning, cold, poison, magic); another, fire's.
++inline std::uint16_t element_label(int etype) {
++    constexpr std::array<int, 5> kGameEtype{ 1, 2, 4, 5, 3 };
++    return etype_label(etype >= 0 && etype < 5 ? kGameEtype[std::size_t(etype)] : 1);
++}
++
++inline std::string range(int low, int high) { return low == high || (low == 0 && high == 0) ? std::to_string(low) : std::to_string(low) + "-" + std::to_string(high); }
++
++struct Builder {
++    const GameData& game_data;
++    std::string text;
++    int difficulty = 0;
++    std::string corner;   // formats 53..56's box, drawn apart from the tooltip (FUN_004ed3f0)
++    void add(std::string_view piece) { text += piece; }
++    void id(std::uint16_t string) { text += string_id(game_data, string); }
++    void key(std::string_view name) { text += key_text(game_data, name); }
++    void newline() { id(kNewline); }
++    void colour(int code) { text += kColourLead; text += 'c'; text += char('0' + code); }
++
++    // FUN_004edb30: frames as seconds, "<label>N[.N] second(s)".
++    bool seconds(int frames, const std::string& label, bool plus) {
++        const int whole = frames / 25, tenth = frames % 25 * 10 / 25;
++        if (whole == 0 && tenth == 0) return false;
++        add(label); add(tenths(whole, tenth, plus));
++        id(whole == 1 && tenth == 0 ? kSecond : kSeconds);
++        newline();
++        return true;
++    }
++};
++
++inline const GameData::MissileTip* missile_row(const GameData& game_data, const std::string& name) {
++    const auto found = name.empty() ? game_data.missile_tips.end() : game_data.missile_tips.find(name);
++    return found == game_data.missile_tips.end() ? nullptr : &found->second;
++}
++
++// The SkillDesc missiles' calc operands (FUN_00646460 codes 26..37,
++// 43..48): m1en / m1ex / m1el (>> 8, length FUN_0064b2a0), m2.., m3..,
++// m1rn.. (Range + LevRange x lvl), m1eo / m1ey .. in 256ths. game.exe
++// picks the 256ths' missile by (code - 43) / 3, so m2eo / m2ey read
++// missile 1 and me3o / me3y missile 2.
++inline int desc_missile_operand(const GameData& game_data, const d2d::rules::CalcEnv& env, const d2d::rules::Skill& skill, int code, int lvl) {
++    const auto missile_at = [&](int slot) { return missile_row(game_data, skill.desc_missile[std::size_t(slot)]); };
++    if (code >= 35 && code <= 37) {
++        const auto* missile = missile_at(code - 35);
++        return missile ? missile->lev_range * lvl + missile->range : 0;
++    }
++    if (lvl < 1) return 0;
++    if (code >= 26 && code <= 34) {
++        const auto* missile = missile_at((code - 26) / 3);
++        if (!missile) return 0;
++        if ((code - 26) % 3 == 2) return missile->elen + d2d::rules::length_bonus(missile->elen_lev, lvl);
++        return missile_elem(game_data, *missile, env, skill.id, lvl, (code - 26) % 3 == 1) >> 8;
++    }
++    const bool max = (code - 43) % 2 == 1;
++    const auto* missile = missile_at((code - (max ? 44 : 43)) / 3);
++    return missile ? missile_elem(game_data, *missile, env, skill.id, lvl, max) : 0;
++}
++
++// A misscalc.txt operand of a Missiles.txt row (FUN_0064b340): par1..par5
++// (+0x38..+0x48), CltParam1..5 (+0x58..+0x68), shp1..3 (sHitPar, +0x4c..),
++// cHitPar1..3 (+0x6c..+0x74), dParam1 / 2 (+0x78 / +0x7c), lvl, edmn /
++// edmx (>> 8), edln, edns / edxs (256ths), Range + LevRange x lvl, and
++// pairs as a + b x (lvl - 1) or dm (FUN_00645b20) by level; codes 24 / 25
++// (>> 8) and 26 / 27 (256ths) its physical part (missile_phys).
++inline int miss_operand(const GameData& game_data, const d2d::rules::CalcEnv& env, int skill_id, int missile_id, int code, int lvl) {
++    const auto& names = game_data.skills.names.missiles;
++    const auto named = std::ranges::find_if(names, [&](const auto& entry) { return entry.second == missile_id; });
++    const auto* missile = named == names.end() ? nullptr : missile_row(game_data, named->first);
++    if (!missile) return 0;
++    const auto linear = [lvl](int base, int per_level) { return (lvl - 1) * per_level + base; };
++    switch (code) {
++        case 0: return missile->param1;
++        case 1: return missile->param2;
++        case 2: return missile->param3;
++        case 3: return missile->param4;
++        case 4: return missile->param5;
++        case 5: case 6: case 7: case 8: case 9: return missile->clt_params[std::size_t(code - 5)];
++        case 10: return missile->hit_par1;
++        case 11: return missile->hit_par2;
++        case 12: return missile->hit_par3;
++        case 13: case 14: case 15: return missile->clt_hit_pars[std::size_t(code - 13)];
++        case 16: return missile->dmg_par1;
++        case 17: return missile->dmg_par2;
++        case 18: return lvl;
++        case 19: case 20: return missile_elem(game_data, *missile, env, skill_id, lvl, code == 20) >> 8;
++        case 21: return missile->elen + d2d::rules::length_bonus(missile->elen_lev, lvl);
++        case 22: case 23: return missile_elem(game_data, *missile, env, skill_id, lvl, code == 23);
++        case 24: case 25: return missile_phys(game_data, *missile, env, skill_id, lvl, code == 25) >> 8;
++        case 26: case 27: return missile_phys(game_data, *missile, env, skill_id, lvl, code == 27);
++        case 28: return missile->lev_range * lvl + missile->range;
++        case 29: return linear(missile->param1, missile->param2);
++        case 30: return d2d::rules::calc_dm(missile->param1, missile->param2, lvl);
++        case 31: return linear(missile->param3, missile->param4);
++        case 32: return d2d::rules::calc_dm(missile->param3, missile->param4, lvl);
++        case 33: return linear(missile->clt_params[0], missile->clt_params[1]);
++        case 34: return d2d::rules::calc_dm(missile->clt_params[0], missile->clt_params[1], lvl);
++        case 35: return linear(missile->clt_params[2], missile->clt_params[3]);
++        case 36: return d2d::rules::calc_dm(missile->clt_params[2], missile->clt_params[3], lvl);
++        case 37: return linear(missile->hit_par1, missile->hit_par2);
++        case 38: return d2d::rules::calc_dm(missile->hit_par1, missile->hit_par2, lvl);
++        case 39: return linear(missile->clt_hit_pars[0], missile->clt_hit_pars[1]);
++        case 40: return d2d::rules::calc_dm(missile->clt_hit_pars[0], missile->clt_hit_pars[1], lvl);
++        case 41: return linear(missile->dmg_par1, missile->dmg_par2);
++        case 42: return d2d::rules::calc_dm(missile->dmg_par1, missile->dmg_par2, lvl);
++        default: return 0;
++    }
++}
++
++// One SkillDesc line (FUN_004edea0): whether it counts as written. game.exe
++// says yes for every format it knows, whatever the line appended, except
++// a few with no missile or text (and 72 / 73 at 0); the tree's headers
++// hang on that.
++inline bool desc_line(Builder& out, const d2d::rules::SkillTables& skill_tables, const d2d::rules::Skill& skill, const d2d::rules::CalcEnv& env,
++                      int lvl, const d2d::rules::Skill::DescLine& line, int line_colour) {
++    using d2d::rules::eval_calc;
++    const auto& game_data = out.game_data;
++    const int calc_a = line.calc_a.empty() ? 0 : eval_calc(skill_tables, line.calc_a, env, skill.id, lvl);
++    const int calc_b = line.calc_b.empty() ? 0 : eval_calc(skill_tables, line.calc_b, env, skill.id, lvl);
++    const std::string text_a = key_text(game_data, line.text_a), text_b = key_text(game_data, line.text_b);
++    const auto both = [&] { out.add(text_a); out.add(text_b); };
++    // FUN_004e7e70 / FUN_004e79e0 / FUN_004e7c30: a number between, after or before texts.
++    const auto number_between = [&](int value, const std::string& before, const std::string& after, bool plus) {
++        if (value == 0) return;
++        out.add(before); out.add(signed_number(value, plus)); out.add(after); out.newline();
++    };
++    const auto number_before = [&](int value, const std::string& after, bool plus) {
++        if (value == 0) return;
++        out.add(signed_number(value, plus)); out.add(after); out.newline();
++    };
++    // FUN_004e7f40 / FUN_004e8020: a range with texts.
++    const auto range_line = [&](int low, int high, const std::string& before, const std::string& after, bool plus) {
++        if (low == high) return number_between(low, before, after, false);
++        out.add(before); out.add((plus ? "+" : "") + std::to_string(low) + "-" + std::to_string(high)); out.add(after); out.newline();
++    };
++    // FUN_004e80f0: "<label>[ ]N-M" (FUN_004e79e0 when they're equal).
++    const auto damage_range = [&](int low, int high, const std::string& label, bool plus, bool space) {
++        if (low == high) return number_between(low, label, "", plus);
++        out.add(label);
++        if (space) out.id(kSpace);
++        out.add((plus ? "+" : "") + std::to_string(low) + "-" + std::to_string(high)); out.newline();
++    };
++    const bool has_etype = skill.etype >= 0 && skill.etype < 5;
++    // FUN_004ec140: "<label>N[-M]", the label as given.
++    const auto element_range = [&](const std::string& label, int low, int high) {
++        out.add(label); out.add(range(low, high)); out.newline();
++    };
++    // FUN_004ec220: the skill's elemental damage (mastery in), under `label` as given (a row's unset
++    // text is an empty one) or, with none, its EType's, and without an EType not at all (FUN_004ec140).
++    // Zero is asked of the 256ths, so damage under 1 shows "0".
++    const auto element = [&](const std::string* label) {
++        const int low = d2d::rules::elem_damage(skill_tables, skill, env, lvl, false, 0, true);
++        const int high = d2d::rules::elem_damage(skill_tables, skill, env, lvl, true, 0, true);
++        if ((low == 0 && high == 0) || (!label && !has_etype)) return;
++        out.add(label ? *label : string_id(game_data, element_label(skill.etype))); out.add(range(low >> 8, high >> 8)); out.newline();
++    };
++    // FUN_004ec540: "Average <label>N-M per second".
++    const auto average_line = [&](std::uint16_t label, int low, int high) {
++        if (low == 0 && high == 0) return;
++        out.id(kAverage); out.id(label); out.add(low == high ? std::to_string(low) : std::to_string(low) + "-" + std::to_string(high)); out.id(kPerSecond); out.newline();
++    };
++    // FUN_004ec740 / FUN_004ec6f0: the skill's elemental damage, 25 / 75 frames' worth.
++    const auto average = [&](std::uint16_t label, int frames) {
++        average_line(label, d2d::rules::elem_damage(skill_tables, skill, env, lvl, false, 0, true) * frames >> 8,
++                     d2d::rules::elem_damage(skill_tables, skill, env, lvl, true, 0, true) * frames >> 8);
++    };
++    // FUN_004ec2e0: the skill's own damage, + pct % + flat, "Damage: ".
++    const auto physical = [&](int pct, int flat) {
++        const int low = d2d::rules::skill_phys(skill_tables, skill, env, lvl, false) >> 8, high = d2d::rules::skill_phys(skill_tables, skill, env, lvl, true) >> 8;
++        const int min = low + low * pct / 100 + flat, max = high + high * pct / 100 + flat;
++        if (min == 0 && max == 0) return;
++        out.id(0x10a0); out.add(min == max ? signed_number(min, true) : std::to_string(min) + "-" + std::to_string(max)); out.newline();
++    };
++    // FUN_004edc40: cold / poison length.
++    const auto length_line = [&] {
++        const int length = d2d::rules::elem_length(skill_tables, skill, env, lvl);
++        if (length != 0 && skill.etype == 2) out.seconds(length, string_id(game_data, 0x10a9), false);
++        if (length != 0 && skill.etype == 3) out.seconds(length, string_id(game_data, 0x10aa), false);
++    };
++    // FUN_004ec7e0: "<a>: +N[%] <b>".
++    const auto bonus = [&](bool percent) {
++        if (calc_a == 0) return;
++        if (!text_a.empty()) { out.add(text_a); out.id(kColon); out.id(kSpace); }
++        out.add(signed_number(calc_a, true));
++        if (percent) out.id(kPercent);
++        out.id(kSpace); out.add(text_b); out.newline();
++    };
++    // case 18 / 25 / 40: a block of text in colour calc a, then a newline in the line's own colour.
++    const auto coloured = [&](std::string block) {
++        if (calc_a > 0) block = std::string(1, kColourLead) + 'c' + char('0' + calc_a) + block;
++        out.add(block);
++        out.colour(line_colour); out.newline();
++    };
++    // FUN_004e82a0 / FUN_004e83e0: "<label>N[.N] yard(s)", value x 20 / 3 or x 10 / 3
++    // tenths, at least 1 whole; " yard" for 1 whole, whatever the tenth.
++    const auto yards = [&](int value, const std::string& label) {
++        const int whole = std::max(value / 10, 1), tenth = value % 10;
++        out.add(label); out.add(std::to_string(whole) + (tenth != 0 ? "." + std::to_string(tenth) : std::string{}));
++        out.id(whole == 1 ? kYard : kYards); out.newline();
++    };
++    // FUN_004e7a90 / FUN_004e77a0: 256ths as whole.fraction, the fraction x scale >> 8.
++    const auto fraction = [](int value, int scale) { return std::pair{ value / 256, (value % 256) * scale / 256 }; };
++    // FUN_006538a0 for the skill's summon (or `type`), at its own level.
++    const auto summon = [&](int type) { return monster_ranges(game_data.monsters, type, out.difficulty); };
++    // FUN_004ed150 / FUN_004eccf0: the summon's A1 damage, + its aurastats' and
++    // passivestats' damage % (stat 25, at least -90) and with `flat`, damage (111).
++    const auto summon_damage = [&](bool flat) {
++        const int type = game_data.monsters.row(skill.summon);
++        if (type < 0) return;
++        const auto ranges = summon(type);
++        int low = ranges.a1_min, high = ranges.a1_max, pct = 0;
++        const auto add = [&](int stat, const d2d::rules::Calc& calc) {
++            if (stat == 25) pct += eval_calc(skill_tables, calc, env, skill.id, lvl);
++            if (stat == 111 && flat) { const int value = eval_calc(skill_tables, calc, env, skill.id, lvl); low += value; high += value; }
++        };
++        for (std::size_t k = 0; k < 6; ++k) add(skill.aurastat[k], skill.aura_calc[k]);
++        for (std::size_t k = 0; k < 5; ++k) add(skill.passive_stat[k], skill.passive_calc[k]);
++        if (pct != 0) {
++            pct = std::max(pct, -90);
++            low += int(std::int64_t(low) * pct / 100); high += int(std::int64_t(high) * pct / 100);
++        }
++        element_range(string_id(game_data, 0x10a0), low, high);
++    };
++    const auto* missile1 = missile_row(game_data, skill.desc_missile[0]);
++    switch (line.func) {
++        case 1: {                                             // FUN_004e85c0: the mana cost
++            if (skill.mana == 0 && skill.lvlmana == 0) break;
++            const int mana = d2d::rules::mana_cost(skill, lvl);
++            const std::string label = key_text(game_data, skill.str_mana);
++            if (skill.manashift != 8 && (skill.lvlmana << (skill.manashift & 31)) <= 0x100 && mana <= 0x1900) {
++                const int scale = calc_a > 10 ? calc_a : 10;  // FUN_004e7b90 tenths, FUN_004e7a90 by calc a
++                const int whole = mana >> 8, part = (mana & 0xff) * scale >> 8;
++                if (whole == 0 && part == 0) break;
++                out.add(label); out.add(tenths(whole, part, false)); out.newline();
++                break;
++            }
++            number_between(mana >> 8, label, "", false);
++            break;
++        }
++        case 2: case 3: number_between(calc_a, text_a, text_b, line.func == 2); break;
++        case 4: case 5: number_between(calc_a, text_a, "", line.func == 4); break;
++        case 6: case 7: number_before(calc_a, text_a, line.func == 6); break;
++        case 8:                                               // FUN_004ec510: the skill's attack rating %
++            both();
++            number_between(d2d::rules::skill_tohit(skill_tables, skill, env, lvl), string_id(game_data, 0x10a6), string_id(game_data, kPercentWord), true);
++            break;
++        case 9: both(); physical(calc_a, calc_b); break;
++        case 10: both(); element(nullptr); break;
++        case 11: both(); length_line(); break;
++        case 12: out.add(text_b); out.seconds(calc_a, text_a, false); break;
++        case 13: {                                            // FUN_004ec090: the summon's average life + calc a % + calc b
++            const int type = game_data.monsters.row(skill.summon);
++            if (type < 0) break;
++            const auto ranges = summon(type);
++            const int life = (ranges.min_hp + ranges.max_hp) / 2;
++            number_between(life + life * calc_a / 100 + calc_b, string_id(game_data, 0x10c6), "", false);
++            break;
++        }
++        case 14: {                                            // FUN_004edca0: poison over its length
++            both();
++            const int length = d2d::rules::elem_length(skill_tables, skill, env, lvl);
++            const int low = d2d::rules::elem_damage(skill_tables, skill, env, lvl, false, 0, true) * length >> 8;
++            const int high = d2d::rules::elem_damage(skill_tables, skill, env, lvl, true, 0, true) * length >> 8;
++            out.seconds(length, string_id(game_data, kOver), false);
++            if (!has_etype) break;                            // FUN_004edca0 (0x4edd3f): no EType, no damage line
++            out.id(element_label(skill.etype)); out.add(range(low, high)); out.newline();
++            break;
++        }
++        case 15: out.add(text_a); out.id(kColon); out.id(kSpace); out.add(text_b); out.newline(); break;
++        case 16: {                                            // FUN_004e7650: "Duration: a-b seconds"
++            const int low_whole = calc_a / 25, low_tenth = calc_a % 25 * 10 / 25, high_whole = calc_b / 25, high_tenth = calc_b % 25 * 10 / 25;
++            if (low_whole == 0 && low_tenth == 0 && high_whole == 0) break;
++            out.id(kDuration);
++            // FUN_004e7650: one tenth on either side puts a tenth on both ("10.2-2.0").
++            out.add(low_tenth == 0 && high_tenth == 0 ? std::to_string(low_whole) + "-" + std::to_string(high_whole)
++                                                      : std::to_string(low_whole) + "." + std::to_string(low_tenth) + "-"
++                                                            + std::to_string(high_whole) + "." + std::to_string(high_tenth));
++            out.id(kSeconds); out.newline();
++            break;
++        }
++        case 17: out.add(text_b); range_line(calc_a, calc_b, text_a, string_id(game_data, kPerSecond), false); break;
++        case 18: coloured(text_a); break;
++        case 19: out.add(text_b); yards(calc_a * 20 / 3, text_a); break;
++        case 20: case 21:                                     // FUN_004e81c0: "<a>N percent<b>"
++            if (calc_a == 0) break;
++            out.add(text_a); out.add(signed_number(calc_a, line.func == 20)); out.id(kPercentWord); out.add(text_b); out.newline();
++            break;
++        case 22: {                                            // FUN_004ec620: missile 1's damage, 75 frames' worth, the skill's mastery in
++            if (!missile1) break;
++            std::int64_t low = std::int64_t(missile_elem(game_data, *missile1, env, skill.id, lvl, false)) * 75;
++            std::int64_t high = std::int64_t(missile_elem(game_data, *missile1, env, skill.id, lvl, true)) * 75;
++            if (env.stat && (skill.etype == 0 || skill.etype == 1)) {   // FUN_004e6ea0 / FUN_004e6f00: fire 329, lightning 330
++                const int mastery = env.stat(d2d::d2s::kPassiveFireMastery + skill.etype);
++                low += low * mastery / 100; high += high * mastery / 100;
++            }
++            average_line(element_label(missile1->etype), int(low >> 8), int(high >> 8));
++            break;
++        }
++        case 23: case 30: {                                   // missile 1's (30: its SubMissile1's) life in frames, as seconds
++            const auto* missile = line.func == 23 || !missile1 ? missile1 : missile_row(game_data, missile1->sub);
++            if (!missile) return false;
++            out.seconds(missile->range + missile->lev_range * lvl, text_a, false);
++            break;
++        }
++        case 24: out.add(text_b); element(&text_a); break;
++        case 25: coloured(text_a + text_b); break;
++        case 26: both(); average(element_label(skill.etype), 25); break;
++        case 27: both(); average(0x10a1, 75); break;
++        case 28:                                              // missile 1's Param1 as a radius
++            if (!missile1) return false;
++            yards(missile1->param1 * 20 / 3, string_id(game_data, 0x10ae));
++            break;
++        case 29:                                              // missile 1's life x 2 / 3 as yards
++            if (!missile1) return false;
++            number_before((missile1->range + missile1->lev_range * (lvl - 1)) * 2 / 3, string_id(game_data, kYards), false);
++            break;
++        case 31: {                                            // calc a over DifficultyLevels AiCurseDivisor, as seconds
++            const int divisor = game_data.curse_divisor[std::size_t(std::clamp(out.difficulty, 0, 2))];
++            out.seconds(divisor > 0 ? calc_a / divisor : calc_a, text_a, false);
++            break;
++        }
++        case 32: out.add(text_a); number_between(calc_a, text_b, string_id(game_data, kPercentWord), true); break;
++        case 33: if (lvl > 1) { out.add(text_a); out.add(text_b); out.newline(); } break;
++        case 34: summon_damage(true); break;
++        case 35:
++            out.add(text_a); out.id(kColon); out.id(kSpace);
++            out.add(std::to_string(calc_a) + "-" + std::to_string(calc_b)); out.newline();
++            break;
++        case 36:                                              // FUN_004e7db0: N, then a for 1 or b
++            if (calc_a == 0) break;
++            out.add(std::to_string(calc_a)); out.add(calc_a == 1 ? text_a : text_b); out.newline();
++            break;
++        case 37: yards(calc_a * 10 / 3, text_a); break;
++        case 38: case 52: range_line(calc_a, calc_b, text_a, text_b, line.func == 52); break;
++        case 39: summon_damage(false); break;
++        case 40:                                              // "<a>" with <b> for %s, e.g. "X Receives Bonuses From:"
++            if (text_a.empty()) return false;
++            coloured(d2_format(text_a, { text_b }));
++            break;
++        case 41: {                                            // FUN_004ecf50: the Fire Golem's (MonStats 292) A1 damage + calc a - calc b
++            if (game_data.monsters.row(skill.summon) < 0) break;   // written all the same (case 0x29)
++            const auto golem = summon(game_data.monsters.row("firegolem"));
++            const int low = golem.a1_min + calc_a, high = golem.a1_max + calc_b;
++            if (has_etype) element_range(string_id(game_data, element_label(skill.etype)), low, high);
++            break;
++        }
++        case 42:                                              // FUN_004ec900: "<a>: +calc a.calc b <b>"
++            if (text_a.empty() || (calc_a == 0 && calc_b == 0)) break;
++            out.add(text_a); out.id(kColon); out.id(kSpace); out.add(signed_number(calc_a, true) + "." + std::to_string(calc_b));
++            out.id(kSpace); out.add(text_b); out.newline();
++            break;
++        case 43: {                                            // FUN_004e77a0: 256ths as tenths, "<a>N.N-M.M<b>"
++            const auto [low, low_part] = fraction(calc_a, 10);
++            const auto [high, high_part] = fraction(calc_b, 10);
++            if (low == 0 && high == 0 && low_part == 0 && high_part == 0) break;
++            out.add(text_a);
++            out.add(low_part == 0 && high_part == 0 ? std::to_string(low) + "-" + std::to_string(high)
++                                                    : std::to_string(low) + "." + std::to_string(low_part) + "-" + std::to_string(high) + "." + std::to_string(high_part));
++            out.add(text_b); out.newline();
++            break;
++        }
++        case 47: damage_range(calc_a, calc_b, text_a, false, false); break;
++        case 48: {                                            // FUN_004eddd0: length, element, damage and attack rating
++            length_line();
++            element(nullptr);
++            physical(0, 0);
++            number_between(d2d::rules::skill_tohit(skill_tables, skill, env, lvl), string_id(game_data, 0x10a6), string_id(game_data, kPercentWord), true);
++            break;
++        }
++        case 49:                                              // the skill's own damage, "<a> +N-M"
++            damage_range(d2d::rules::skill_phys(skill_tables, skill, env, lvl, false) >> 8, d2d::rules::skill_phys(skill_tables, skill, env, lvl, true) >> 8, text_a, true, true);
++            break;
++        case 50: {                                            // FUN_004ec280: missile 1's damage under a
++            if (!missile1) break;
++            const int low = missile_elem(game_data, *missile1, env, skill.id, lvl, false) >> 8, high = missile_elem(game_data, *missile1, env, skill.id, lvl, true) >> 8;
++            if (low != 0 || high != 0) element_range(text_a, low, high);
++            break;
++        }
++        // FUN_004e7930 (51) / FUN_004ecc80 (66): text a formatted with calc a. Without a text
++        // 66 writes nothing and 51 a blank line (0xf9e).
++        case 51: out.add(d2_format(text_a, { std::int64_t(calc_a) })); out.newline(); break;
++        case 66: if (!text_a.empty()) { out.add(d2_format(text_a, { std::int64_t(calc_a) })); out.newline(); } break;
++        case 53: case 54: case 55: case 56:                   // FUN_004ed3f0: the scroll / tome count, drawn on its own
++            // FUN_004a9a90..: its search for the item ends in XOR EAX,EAX, so the count is always 0 (bugs.md).
++            out.corner = d2_format(string_id(game_data, 0x1058), { std::int64_t(0) }) + "\n" + text_a;
++            break;
++        case 57: out.seconds(calc_a, text_a, true); break;
++        case 58: case 62:
++            if (calc_a == calc_b) { number_between(calc_a, text_a, text_b, false); break; }
++            out.add(text_a); out.add(text_b); out.add((line.func == 58 ? "+" : "") + std::to_string(calc_a) + "-" + std::to_string(calc_b)); out.newline();
++            break;
++        case 59: out.add(text_b); element_range(text_a, calc_a, calc_b); break;   // 0x3b: zeros print too
++        case 60: case 61: {                                   // FUN_004e7a90: calc a in 256ths, its fraction x (calc b or 10) >> 8
++            if (calc_a == 0) break;
++            const auto [whole, part] = fraction(calc_a, calc_b != 0 ? calc_b : 10);
++            out.add(text_a);
++            if (whole != 0 || part != 0) out.add(part == 0 ? signed_number(whole, line.func == 60) : signed_number(whole, line.func == 60) + "." + std::to_string(part));
++            out.add(text_b); out.newline();
++            break;
++        }
++        case 63: bonus(true); break;
++        case 67: bonus(false); break;
++        case 68: if (calc_a != 0) { out.add(std::to_string(calc_a)); out.add(text_a); out.add(text_b); out.newline(); } break;   // FUN_004e7ce0
++        case 70: out.add(text_a); number_between(calc_a, text_b, "", true); break;
++        case 71:                                              // "<a>: " then b as a format with calc a
++            if (text_a.empty() || text_b.empty()) return false;
++            out.add(text_a); out.id(kColon); out.id(kSpace); out.add(d2_format(text_b, { std::int64_t(calc_a) })); out.newline();
++            break;
++        case 72: case 73:                                     // "[+]a/b <a>"
++            if (calc_a == 0 || calc_b < 1) return false;
++            out.add(signed_number(calc_a, line.func == 72)); out.id(0xfa0); out.add(std::to_string(calc_b)); out.id(kSpace); out.add(text_a); out.newline();
++            break;
++        default: return false;   // 44..46, 64, 65, 69, 74, 75: none of 1.14d SkillDesc's 17 line columns (desc / dsc2 / dsc3) uses them
++    }
++    return true;
++}
++
++// A line's pieces in their colours (a "\xffc" and a digit switches; the colour carries on into the next line).
++struct Run { std::string text; int colour = 0; };
++using Runs = std::vector<Run>;
++// game.exe's string (each line drawn above the last) as lines top to bottom, less the empty ones at either end.
++inline std::vector<Runs> to_runs(const std::string& text) {
++    std::vector<Runs> lines(1);
++    int colour = kTextWhite;
++    for (std::size_t i = 0; i < text.size(); ++i) {
++        if (text[i] == '\n') { lines.emplace_back(); continue; }
++        if (text[i] == kColourLead && i + 2 < text.size() && text[i + 1] == 'c') {
++            colour = int(text[i + 2]) - '0'; colour = colour > 12 ? 0 : colour;
++            i += 2;
++            continue;
++        }
++        auto& line = lines.back();
++        if (line.empty() || line.back().colour != colour) line.push_back({ {}, colour });
++        line.back().text += text[i];
++    }
++    while (!lines.empty() && lines.back().empty()) lines.pop_back();
++    while (!lines.empty() && lines.front().empty()) lines.erase(lines.begin());
++    std::ranges::reverse(lines);
++    return lines;
++}
++inline std::array<std::uint8_t, 3> text_rgb(int colour) {
++    switch (colour) {
++        case 1: return kTxtRed;
++        case 2: return kTxtGreen;
++        case 3: return kTxtBlue;
++        case 4: case 7: return kTxtGold;
++        case 5: return kTxtGrey;
++        case 8: return kTxtOrange;
++        case 9: return kTxtYellow;
++        default: return kTxtWhite;
++    }
++}
++inline std::vector<TextLine> to_lines(const std::vector<Runs>& runs) {
++    std::vector<TextLine> lines;
++    for (const auto& line : runs) {
++        TextLine out{ {}, kTxtWhite };
++        for (std::size_t i = 0; i < line.size(); ++i) {
++            if (i == 0) out.rgb = text_rgb(line[i].colour);
++            if (i == 1) { out.split = out.text.size(); out.tail = text_rgb(line[i].colour); }
++            out.text += line[i].text;
++        }
++        lines.push_back(std::move(out));
++    }
++    return lines;
++}
++
++// `env` with the SkillDesc missiles' calc operands (desc_missile_operand).
++inline d2d::rules::CalcEnv with_missiles(const GameData& game_data, const d2d::rules::CalcEnv& env) {
++    auto with = env;
++    auto base = std::make_shared<const d2d::rules::CalcEnv>(env);  // one copy both operands share
++    with.desc_missile = [&game_data, base](const d2d::rules::Skill& skill, int code, int lvl) { return desc_missile_operand(game_data, *base, skill, code, lvl); };
++    with.missile = [&game_data, shared = std::move(base)](int skill, int missile, int code, int lvl) { return miss_operand(game_data, *shared, skill, missile, code, lvl); };
++    return with;
++}
++
++}  // namespace skill_text
++
++// The skill tree's tooltip (FUN_004eef00) for `skill` at `lvl` (its level
++// with item bonuses; 0 unlearned): the synergies (lines 10..16 at the next
++// level), the next level's lines unless `maxed` ("Next Level", "First
++// Level" from 0), the current level's ("Current Skill Level: N"), lines
++// 6..9, the name in green and the description. `item_granted` (a level
++// with no points of its own, FUN_006442a0 flag 1 vs 0) adds " (item)" to the
++// level and "You have been granted this skill by an item"; "You have not
++// learned this skill yet" shows while `learned` is false, which game.exe
++// (FUN_004ed480) takes as no points in any of the class's skills.
++// FUN_004ef410 adds the required-level or maximum-level line when
++// `show_requirements` is set by the no-points skill tree.
++inline std::vector<skill_text::Runs> skill_tree_tip(const GameData& game_data, const d2d::rules::CalcEnv& env, int skill_id, int lvl, bool maxed,
++                                     bool item_granted, bool learned, bool show_requirements, int difficulty) {
++    using namespace skill_text;
++    const auto* skill = game_data.skills.get(skill_id);
++    if (!skill) return {};
++    Builder out{ game_data, {}, difficulty, {} };
++    const auto line_env = with_missiles(game_data, env);
++    const auto block = [&](int from, int end, int step, int at_level) {
++        bool any = false;
++        for (int index = from; index != end; index += step)
++            any = desc_line(out, game_data.skills, *skill, line_env, at_level, skill->desc_lines[std::size_t(index)],
++                            show_requirements ? kTextRed : kTextWhite) || any;
++        return any;
++    };
++    const auto current_or_first = [&] {
++        if (lvl > 0) {
++            out.id(0x109e); out.add(std::to_string(lvl));
++            if (item_granted) out.id(0x1112);
++        } else {
++            out.id(0x10ad);
++        }
++        out.newline(); out.newline();
++    };
++    if (block(16, 9, -1, lvl + 1)) out.newline();
++    if (show_requirements) {
++        // FUN_004ef410 shows a single level block, then the requirement
++        // above it. The synergy lines still use the next level.
++        const int shown = std::max(lvl, 1);
++        if (block(0, 6, 1, shown)) current_or_first();
++        if (block(6, 10, 1, shown)) out.newline();
++        if (maxed) {
++            out.id(0x1111);
++            out.newline();
++        } else if (const int required = skill->reqlevel + lvl; required != 0) {
++            out.id(0x105b); out.add(std::to_string(required));
++            out.newline();
++        }
++    } else {
++        if (!maxed && block(0, 6, 1, lvl + 1)) { out.id(lvl > 0 ? 0x109d : 0x10ad); out.newline(); out.newline(); }
++        if (lvl > 0 && block(0, 6, 1, lvl)) current_or_first();
++        if (block(6, 10, 1, lvl + 1)) out.newline();
++    }
++    out.add(key_text(game_data, skill->str_long)); out.newline();
++    out.colour(2); out.add(key_text(game_data, skill->str_name));
++    if (item_granted) { out.newline(); out.newline(); out.id(0x1113); }
++    if (!learned) { out.newline(); out.newline(); out.id(0x1114); }
++    return to_runs(out.text);
++}
++
++}  // namespace d2d::game
 diff --git a/components/game/world.cpp b/components/game/world.cpp
 index a0e74ee..492c32b 100644
 --- a/components/game/world.cpp
@@ -4990,10 +5815,33 @@ index cf34bac..d6dcd31 100644
              ++count;
          }
 diff --git a/components/rules/skills.hpp b/components/rules/skills.hpp
-index 0c4b696..4d4055d 100644
+index 0c4b696..49b8f28 100644
 --- a/components/rules/skills.hpp
 +++ b/components/rules/skills.hpp
-@@ -372,7 +372,9 @@ enum class ServerDoFunction : int {
+@@ -44,8 +44,8 @@ enum CalcFunction : std::uint8_t { kCalcMin, kCalcMax, kCalcRand, kCalcSkill, kC
+ // What names mean when compiling: skillcalc.txt's operand names in order,
+ // skill names (Skills.txt `skill`) and stat names (ItemStatCost `Stat`).
+ struct CalcNames {
+-    std::vector<std::string> operands;
+-    std::unordered_map<std::string, int> skills, stats;
++    std::vector<std::string> operands, miss_operands;               // miss_operands: misscalc.txt's
++    std::unordered_map<std::string, int> skills, stats, missiles;   // missiles: Missiles.txt rows by Id
+ };
+ 
+ // Compiles one calc cell the way game.exe's FUN_006c1ae0 does (skills.md
+@@ -114,6 +114,11 @@ inline Calc compile_calc(std::string_view src, const CalcNames& names, std::stri
+         const int function = !pending.empty() && pending.back().kind == 1 ? pending.back().value : -1;
+         if (function == kCalcSkill || function == kCalcSkillLevel) {
+             if (const int skill = find_name(names.skills, name); skill >= 0) return { skill, true };
++        } else if (function == kCalcMissile) {
++            if (const int missile = find_name(names.missiles, name); missile >= 0) return { missile, true };
++            const auto key = name.substr(0, 4);
++            for (std::size_t code = 0; code < names.miss_operands.size(); ++code) if (!key.empty() && names.miss_operands[code] == key) return { int(code), false };
++            return { -1, false };
+         } else if (function == kCalcStat) {
+             if (const int stat = find_name(names.stats, name); stat >= 0) return { stat, true };
+             return { lower(name) == "base" ? 1 : lower(name) == "mod" ? 2 : 0, false };
+@@ -372,7 +377,9 @@ enum class ServerDoFunction : int {
      kImpInferno = 126,
      kImpTeleport = 129,
      kOverseerWhip = 131,
@@ -5003,7 +5851,7 @@ index 0c4b696..4d4055d 100644
      kImpFireMissile = 132,
      kBaalColdMissiles = 139,
      kBaalTentacle = 140,
-@@ -415,6 +417,9 @@ struct Skill {
+@@ -415,6 +422,9 @@ struct Skill {
      int hitshift = 8, srcdam = 128;
      int srcdam_raw = 0;                    // SrcDam as written: a missile's weapon share (FUN_0064b860), 0 none
      std::string srvmissile;                // +0x46: the Missiles.txt row the skill fires
@@ -5013,6 +5861,71 @@ index 0c4b696..4d4055d 100644
      std::string srvmissilea;               // +0x48: the row its srvdofunc fires (FUN_005d3cf0)
      int perdelay = 0;                      // an aura's pulse, ticks
      Calc perdelay_calc;                    // perdelay as a calc (Blade Shield's par3: a periodic skill's pace)
+@@ -456,6 +466,12 @@ struct Skill {
+     std::string str_alt;                   // SkillDesc "str alt": the char panel's attack block name
+     int descdam = 0, descatt = 0;          // SkillDesc: the char panel's damage / attack rating kind
+     Calc ddam_calc1, ddam_calc2;           // SkillDesc "ddam calc1" (damage %) / "ddam calc2" (flat)
++    // RGDS: the skill tree's description: its texts, the missiles its numbers come from, and its lines:
++    // descline1..6 (0..5), dsc2line1..4 (6..9), dsc3line1..7 (10..16).
++    std::string str_long, str_short, str_mana;
++    std::array<std::string, 3> desc_missile;
++    struct DescLine { int func = 0; std::string text_a, text_b; Calc calc_a, calc_b; };
++    std::array<DescLine, 17> desc_lines{};
+ };
+ 
+ struct SkillTables {
+@@ -503,6 +519,9 @@ struct CalcEnv {
+     std::function<int(int stat)> stat;          // stat('x'.accr)
+     int clvl = 1;                               // ulvl
+     Rng* rng = nullptr;                         // rand()
++    // The SkillDesc missiles' operands (m1en.., codes 26..37, 43..48) and miss(): game::skill_text's.
++    std::function<int(const Skill& skill, int code, int lvl)> desc_missile;
++    std::function<int(int skill, int missile, int code, int lvl)> missile;
+ };
+ 
+ inline int eval_calc(const SkillTables& skill_tables, const Calc& calc, const CalcEnv& env, int skill, int lvl, int depth = 0);
+@@ -650,9 +669,7 @@ inline AttackLine attack_line(const SkillTables& skill_tables, const Skill& skil
+ }
+ 
+ // One operand (FUN_00646460, codes in skillcalc.txt order).
+-// ponytail: the missile operands (m1en.., 26..37, 43..48), len, rng,
+-// pets, skpt read 0; no Skills.txt calc uses them, only SkillDesc's
+-// tooltip lines (not drawn yet).
++// The missile operands (m1en.., 26..37, 43..48) go to env.desc_missile; skpt reads 0.
+ inline int calc_operand(const SkillTables& skill_tables, const Skill& skill, const CalcEnv& env, int lvl, int code, int depth) {
+     const auto& params = skill.par;
+     switch (code) {
+@@ -685,6 +702,12 @@ inline int calc_operand(const SkillTables& skill_tables, const Skill& skill, con
+         case 40: return env.clvl;                                                // ulvl
+         case 41: return env.base_level ? env.base_level(skill.id) : lvl;             // blvl
+         case 42: return lvl < 1 ? 0 : (skill.mana + skill.lvlmana * (lvl - 1)) << (skill.manashift & 31);   // usmc
++        case 26: case 27: case 28: case 29: case 30: case 31: case 32: case 33: case 34: case 35: case 36: case 37:
++        case 43: case 44: case 45: case 46: case 47: case 48:
++            return env.desc_missile ? env.desc_missile(skill, code, lvl) : 0;
++        case 54: return eval_calc(skill_tables, skill.auralen, env, skill.id, lvl, depth + 1);      // len
++        case 59: return eval_calc(skill_tables, skill.aurarange, env, skill.id, lvl, depth + 1);    // rng
++        case 71: return eval_calc(skill_tables, skill.petmax, env, skill.id, lvl, depth + 1);       // pets
+         case 55: case 56: case 57: case 58: return eval_calc(skill_tables, skill.calc[std::size_t(code - 55)], env, skill.id, lvl, depth + 1);
+         case 60: case 61: case 62: case 63: case 64: case 65:
+             return eval_calc(skill_tables, skill.aura_calc[std::size_t(code - 60)], env, skill.id, lvl, depth + 1);
+@@ -749,9 +772,14 @@ inline int eval_calc(const SkillTables& skill_tables, const Calc& calc, const Ca
+                         break;
+                     }
+                     case kCalcStat: stack.push_back(env.stat ? env.stat(left) : 0); break;
+-                    // ponytail: miss() and sklvl() (0x643740 / 0x646c60) read 0; only
+-                    // SkillDesc's tooltip lines use them, and those aren't drawn.
+-                    default: static_cast<void>(third); stack.push_back(0); break;
++                    case kCalcMissile: stack.push_back(env.missile ? env.missile(skill, left, right, lvl) : 0); break;
++                    case kCalcSkillLevel: {            // sklvl(id, at, operand), FUN_00646c60: that skill's operand at this one's `at`
++                        const Skill* other = skill_tables.get(left);
++                        const int level = calc_operand(skill_tables, *skill_row, env, lvl, right, depth + 1);
++                        stack.push_back(other ? calc_operand(skill_tables, *other, env, level, third, depth + 1) : 0);
++                        break;
++                    }
++                    default: stack.push_back(0); break;
+                 }
+                 break;
+             }
 diff --git a/components/rules/uniques.hpp b/components/rules/uniques.hpp
 index 753b3d2..d104e33 100644
 --- a/components/rules/uniques.hpp
