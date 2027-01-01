@@ -425,3 +425,10 @@ add_executable(d2-acts14-combat-fixes-test tests/acts14_combat_fixes.cpp src/dis
 target_include_directories(d2-acts14-combat-fixes-test PRIVATE src)
 target_link_libraries(d2-acts14-combat-fixes-test PRIVATE game dcc)
 add_game_data_test(acts14-combat-fixes d2-acts14-combat-fixes-test)
+
+# Needs the improved engine (patches/rgds-engine.patch, applied by scripts/rgds and scripts/miyoo-plus)
+if(EXISTS "${CMAKE_SOURCE_DIR}/work/sources/d2decomped/.rgds-ready")
+  add_executable(d2-necromancer-test tests/necromancer.cpp src/disc_stream.cpp)
+  target_link_libraries(d2-necromancer-test PRIVATE game)
+  add_game_data_test(necromancer d2-necromancer-test)
+endif()
